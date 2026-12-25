@@ -108,3 +108,72 @@ precondition(states.first==1 && states.last==0)
 dbWatch.sync([])
 sqlite3_close(db)
 print("PASS SQLite WAL start and stop")
+
+import AppKit
+let application=NSApplication.shared
+let ui=App()
+let view=MotionView(frame:NSRect(x:0,y:0,width:39,height:22))
+precondition(BarLayout.numeric.width(82)==39 && BarLayout.micro.width(nil)==16)
+for style in ActivityStyle.allCases {
+    for layout in BarLayout.allCases {
+        for dark in [true,false] {
+            for provider in Provider.allCases {
+                for n:Int? in [nil,0,1,19,82,100] {
+                    let icon=statusImage(provider,n,true,false,dark,layout,style)
+                    precondition(icon.size==NSSize(width:layout.width(n),height:22))
+                }
+            }
+            view.frame.size.width=layout.width(82)
+            view.update(active:true,moving:true,style:style,layout:layout,dark:dark)
+            let layers=view.layer!.sublayers!
+            precondition(layers.allSatisfy { $0.animation(forKey:"activity") != nil })
+            if style == .flow {
+                precondition(layers.count==1 && layers[0].contents != nil)
+                let spin=layers[0].animation(forKey:"activity") as! CABasicAnimation
+                precondition(spin.duration==2.64 && spin.toValue as? Double == -2*Double.pi)
+                view.update(active:true,moving:true,style:style,layout:layout,dark:dark)
+                precondition(view.layer?.sublayers?.first === layers.first)
+            }
+            view.update(active:true,moving:false,style:style,layout:layout,dark:dark)
+            precondition(view.layer!.sublayers!.allSatisfy { $0.animationKeys()==nil })
+            view.update(active:false,moving:false,style:style,layout:layout,dark:dark)
+            precondition(view.layer?.sublayers?.isEmpty != false)
+        }
+    }
+}
+print("PASS menu layouts, providers, quota boundaries, Aurora continuity and Reduce Motion")
+
+ui.style = .flow
+ui.pop.contentViewController=NSViewController()
+ui.pop.contentViewController?.view=ui.glass
+for provider in Provider.allCases {
+    ui.selected=provider
+    let groups=provider == .ag ? ["Gemini","Claude & GPT"] : [""]
+    let rows=groups.flatMap { group in
+        [Limit(group:group,window:"5-hour",remaining:100,reset:nil),
+         Limit(group:group,window:"Weekly",remaining:0,reset:nil)]
+    }
+    ui.cache[provider]=QuotaCache(rows:rows)
+    ui.count=1
+    ui.layout()
+    let canvas=ui.glass.contentView!
+    precondition(canvas.frame.width==310)
+    let choices=canvas.subviews.compactMap { $0 as? NSButton }.filter { $0.identifier != nil }
+    precondition(choices.count==rows.count-1)
+    let choice=choices.last!
+    choice.performClick(nil)
+    precondition(ui.chosen?.key==choice.identifier!.rawValue)
+    ui.layout()
+    let first=ui.glass.contentView!.subviews.compactMap { ($0 as? NSButton)?.identifier }.first
+    precondition(first?.rawValue==rows[rows.count-2].key)
+    ui.cache[provider]=QuotaCache(rows:[Limit(group:"",window:"Weekly",remaining:50,reset:.distantPast)])
+    ui.layout()
+    precondition(ui.remaining==nil)
+    ui.cache[provider]=QuotaCache(failures:1)
+    ui.count=nil
+    ui.layout()
+    let labels=ui.glass.contentView!.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
+    precondition(labels.contains("Quota unavailable") && labels.contains("Activity unavailable"))
+    ui.prefs.removeObject(forKey:ui.key)
+}
+print("PASS Lunar Glass, grouped quota selection, expired and unavailable states")

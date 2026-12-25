@@ -2,7 +2,7 @@
 
 # Usagi
 
-A native macOS menu bar app for tracking remaining Codex and Antigravity quota and live activity. Pick one provider at a time. The default Numeric layout shows the remaining percentage without a percent sign, and Orbit Flow moves a highlight along the ring while the agent works.
+A native macOS menu bar app for tracking remaining Codex and Antigravity quota and live activity. Pick one provider at a time. The default Numeric layout shows the remaining percentage without a percent sign, and Orbit Flow moves a mint and violet Aurora highlight around the whole ring while the agent works, even when very little quota remains. The quota arc stays fixed.
 
 ## Install
 
@@ -12,7 +12,7 @@ Sign in to the provider you want to monitor using its own tools. Usagi uses the 
 
 ## Controls
 
-- Click the menu bar icon to see remaining limits, reset times and active sessions.
+- Click the menu bar icon to open Lunar Glass. The large gauge shows the selected limit. Click another quota row to display it in the gauge and menu bar. Each provider remembers its own selection.
 - Switch providers in the popover. Use the gear or right-click the icon to choose the displayed quota window, layout, activity style or launch at login.
 - Choose Compact, Numeric, Ring Only or Micro. Activity styles include Orbit Flow, Orbit and Pulse. Usagi respects Reduce Motion.
 

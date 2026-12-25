@@ -19,7 +19,7 @@ enum ActivityStyle: String, CaseIterable {
 
 private func mark(_ file: String) -> NSImage {
     let source = NSImage(contentsOf: Bundle.main.resourceURL!.appendingPathComponent(file))!
-    let image = NSImage(size: NSSize(width: 18, height: 18))
+    let image = NSImage(size: NSSize(width: 40, height: 40))
     image.lockFocus()
     let bounds = NSRect(origin: .zero, size: image.size)
     source.draw(in: bounds)
@@ -80,7 +80,7 @@ func statusImage(_ provider: Provider, _ n: Int?, _ active: Bool, _ done: Bool,
     }
     if layout == .compact || layout == .numeric {
         let label = (n.map { String($0) + (layout == .compact ? "%" : "") } ?? "—") as NSString
-        let attrs: [NSAttributedString.Key:Any] = [.font:NSFont.systemFont(ofSize:11.5,weight:.medium),.foregroundColor:color]
+        let attrs: [NSAttributedString.Key:Any] = [.font:NSFont.monospacedDigitSystemFont(ofSize:11.5,weight:.medium),.foregroundColor:color]
         let dimensions = label.size(withAttributes:attrs)
         label.draw(at:NSPoint(x:24+(size.width-24-dimensions.width)/2,y:(22-dimensions.height)/2),withAttributes:attrs)
     }
@@ -119,8 +119,68 @@ final class MotionView: NSView {
         }
     }
 
-    func update(active:Bool, moving:Bool, style:ActivityStyle, layout:BarLayout, quota:Int?, dark:Bool) {
+    // Paint the whole trail once. A single compositor transform moves it
+    // independently of the quota arc, even at 0% or with no quota data.
+    func aurora(center:CGPoint, radius:CGFloat, moving:Bool, dark:Bool = true) {
         wantsLayer=true
+        let large = radius > 20
+        let scale:CGFloat = large ? 1.7 : radius < 8 ? 0.78 : 1
+        let c = ceil(radius + 4*scale)
+        let image=NSImage(size:NSSize(width:2*c,height:2*c))
+        image.lockFocus()
+        func dot(_ angle:CGFloat, _ size:CGFloat, _ color:NSColor) {
+            let r=size*scale
+            color.setFill()
+            NSBezierPath(ovalIn:NSRect(x:c+radius*cos(angle)-r,y:c+radius*sin(angle)-r,
+                                       width:2*r,height:2*r)).fill()
+        }
+        for i in 0...40 {
+            let u=CGFloat(i)/40
+            let angle=0.85+(1-u)*(large ? 1.13 : 1.75)
+            let color=NSColor(srgbRed:0.76-0.55*u,green:0.48+0.52*u,blue:1-0.08*u,alpha:1)
+            dot(angle,1.5+u,color.withAlphaComponent(0.035*u))
+            dot(angle,0.46+0.98*u,color.withAlphaComponent(0.94*u))
+        }
+        dot(0.85,3.3,NSColor.cyan.withAlphaComponent(0.22))
+        dot(0.85,2,dark ? mint : .systemTeal)
+        dot(0.85,1.12,.white)
+        image.unlockFocus()
+        let trail=CALayer()
+        trail.bounds=CGRect(origin:.zero,size:image.size)
+        trail.position=center
+        trail.contents=image.cgImage(forProposedRect:nil,context:nil,hints:nil)
+        layer?.addSublayer(trail)
+        if moving {
+            let spin=CABasicAnimation(keyPath:"transform.rotation.z")
+            spin.fromValue=0
+            spin.toValue = -2*Double.pi
+            spin.timingFunction=CAMediaTimingFunction(name:.linear)
+            // Use a common phase so opening or refreshing the popover never resets the orbit.
+            spin.beginTime=floor(CACurrentMediaTime()/period)*period
+            add(spin,to:trail,duration:period)
+        }
+    }
+
+    private var state = ""
+    func update(active:Bool, moving:Bool, style:ActivityStyle, layout:BarLayout, dark:Bool) {
+        wantsLayer=true
+        let next="\(active)-\(moving)-\(style)-\(layout)-\(dark)"
+        guard next != state else { return }
+        state=next
+        if !active && style == .flow && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+           let old=layer?.sublayers?.first,old.animation(forKey:"activity") != nil {
+            CATransaction.begin()
+            CATransaction.setAnimationDuration(0.22)
+            CATransaction.setCompletionBlock { old.removeFromSuperlayer() }
+            let fade=CABasicAnimation(keyPath:"opacity")
+            fade.fromValue=1
+            fade.toValue=0
+            fade.duration=0.22
+            old.opacity=0
+            old.add(fade,forKey:"fade")
+            CATransaction.commit()
+            return
+        }
         layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
         guard active else { return }
         let accent = dark ? mint : NSColor(srgbRed:0,green:0.53,blue:0.42,alpha:1)
@@ -148,27 +208,7 @@ final class MotionView: NSView {
                 add(spin,to:ring,duration:period)
             }
         case .flow:
-            // Interpolate along the remaining arc. Reverse smoothly at partial quota endpoints.
-            let fraction = (quota ?? 0)>0 ? Double(quota ?? 0)/100 : 1
-            func point(_ t:Double) -> CGPoint {
-                let angle = fraction == 1 ? t*2*Double.pi : fraction*Double.pi*(1-cos(2*Double.pi*t))
-                return CGPoint(x:center.x+(r-0.75)*sin(angle),y:center.y+(r-0.75)*cos(angle))
-            }
-            for i in (0...5).reversed() {
-                let dot=CALayer()
-                let size:CGFloat = i==0 ? 3.5 : 2
-                dot.bounds=CGRect(x:0,y:0,width:size,height:size)
-                dot.cornerRadius=size/2
-                dot.backgroundColor=accent.withAlphaComponent(1-Double(i)/6).cgColor
-                let delay=Double(i)/80
-                dot.position=point(0.25-delay)
-                layer?.addSublayer(dot)
-                if moving {
-                    let path=CAKeyframeAnimation(keyPath:"position")
-                    path.values=(0...64).map { NSValue(point:point(Double($0)/64-delay)) }
-                    add(path,to:dot,duration:period)
-                }
-            }
+            aurora(center:center,radius:r-0.3,moving:moving,dark:dark)
         case .pulse:
             let scale:CGFloat = small ? 0.75 : 0.95
             let x:CGFloat = bounds.width<23 ? bounds.width-11*scale : 13

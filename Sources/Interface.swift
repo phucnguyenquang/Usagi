@@ -9,12 +9,18 @@ func pill(_ rect:NSRect,_ color:NSColor) {
 }
 final class Canvas:NSView {
     override var isFlipped:Bool { true }
-    func label(_ text:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat=13,_ color:NSColor = .labelColor,_ weight:NSFont.Weight = .regular,right:Bool=false) {
+    @discardableResult func label(_ text:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat=13,_ color:NSColor = .labelColor,_ weight:NSFont.Weight = .regular,right:Bool=false,maxWidth:CGFloat=280) -> CGFloat {
         let l = NSTextField(labelWithString:text)
         l.font = .systemFont(ofSize:size,weight:weight)
         l.textColor = color == .secondaryLabelColor ? .white.withAlphaComponent(0.72) : color; l.sizeToFit()
+        if l.frame.width>maxWidth {
+            l.frame.size.width=maxWidth
+            l.lineBreakMode = .byTruncatingTail
+            l.toolTip=text
+        }
         l.frame.origin = NSPoint(x:right ? x-l.frame.width : x,y:y-l.frame.height/2)
         addSubview(l)
+        return l.frame.width
     }
     func shape(_ frame:NSRect,_ color:NSColor,_ radius:CGFloat) {
         let v = NSView(frame:frame)
@@ -30,29 +36,76 @@ final class Canvas:NSView {
         return b
     }
 }
+private let ice=NSColor(srgbRed:0.67,green:0.87,blue:1,alpha:1)
+
+private func gauge(_ provider:Provider, _ n:Int?) -> NSImage {
+    let image=NSImage(size:NSSize(width:76,height:76))
+    image.lockFocus()
+    let rect=NSRect(x:4,y:4,width:68,height:68)
+    let track=NSBezierPath(ovalIn:rect)
+    track.lineWidth=4.5
+    if n == nil { track.setLineDash([5,5.68],count:2,phase:0) }
+    (n == 0 ? NSColor.systemRed : NSColor.white.withAlphaComponent(n == nil ? 0.5 : 0.20)).setStroke()
+    track.stroke()
+    if let n, n > 0, let ctx=NSGraphicsContext.current?.cgContext {
+        ctx.saveGState()
+        ctx.addArc(center:CGPoint(x:38,y:38),radius:34,startAngle:.pi/2,
+                   endAngle:.pi/2-Double(n)*2*Double.pi/100,clockwise:true)
+        ctx.setLineWidth(4.5)
+        ctx.setLineCap(.round)
+        ctx.replacePathWithStrokedPath()
+        ctx.clip()
+        let color=quotaColor(n)
+        NSGradient(starting:n<20 ? color : ice,ending:color)?.draw(in:rect.insetBy(dx:-3,dy:-3),angle:45)
+        ctx.restoreGState()
+    }
+    marks[provider]?.draw(in:NSRect(x:21,y:21,width:34,height:34))
+    image.unlockFocus()
+    return image
+}
+
 extension App {
+    @objc func chooseRow(_ sender:NSButton) {
+        guard let key=sender.identifier?.rawValue else { return }
+        prefs.set(key,forKey:self.key)
+        redraw()
+    }
+
     func layout() {
-        let rows = limits
-        let groups = rows.reduce(into:[String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
-        let headerHeight = groups.filter{!$0.isEmpty}.count*24
-        let height = CGFloat(149+max(1,rows.count)*40+headerHeight+(failed ? 20:0))
-        let size = NSSize(width:302,height:height)
-        let v = Canvas(frame:NSRect(origin:.zero,size:size))
+        let primary=chosen
+        let rows=limits.filter { $0.key != primary?.key }
+        var groups=rows.reduce(into:[String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
+        // Keep the selected model’s other windows under its gauge.
+        if let group=primary?.group,let index=groups.firstIndex(of:group) {
+            groups.insert(groups.remove(at:index),at:0)
+        }
+        let headers=groups.filter { !$0.isEmpty && $0 != primary?.group }
+        let height=CGFloat(78+(primary == nil ? 53 : 106)+rows.count*39+headers.count*31+46+(failed ? 20:0))
+        let size=NSSize(width:310,height:height)
+        let v=Canvas(frame:NSRect(origin:.zero,size:size))
+        v.wantsLayer=true
+        let tint=CAGradientLayer()
+        tint.frame=v.bounds
+        tint.startPoint=CGPoint(x:0,y:0)
+        tint.endPoint=CGPoint(x:1,y:1)
+        tint.colors=[NSColor(srgbRed:0.14,green:0.24,blue:0.31,alpha:0.64).cgColor,
+                     NSColor(srgbRed:0.05,green:0.09,blue:0.14,alpha:0.78).cgColor]
+        v.layer?.addSublayer(tint)
         let icon = NSApp.applicationIconImage
         let iv = NSImageView(frame:NSRect(x:15,y:13,width:28,height:28))
         iv.image=icon; v.addSubview(iv)
         v.label("Usagi",49,27,15,.labelColor,.semibold)
-        let refresh = v.button(NSRect(x:222,y:12,width:30,height:30),"",NSImage(systemSymbolName:"arrow.clockwise",accessibilityDescription:nil),self,#selector(manualRefresh),"Refresh quota")
+        let refresh = v.button(NSRect(x:230,y:12,width:30,height:30),"",NSImage(systemSymbolName:"arrow.clockwise",accessibilityDescription:nil),self,#selector(manualRefresh),"Refresh quota")
         refresh.isEnabled = !busy
         if busy {
             refresh.isHidden=true
-            let progress = NSProgressIndicator(frame:NSRect(x:229,y:19,width:16,height:16))
+            let progress = NSProgressIndicator(frame:NSRect(x:237,y:19,width:16,height:16))
             progress.style = .spinning;progress.controlSize = .small;v.addSubview(progress);progress.startAnimation(nil)
         }
-        _ = v.button(NSRect(x:256,y:12,width:30,height:30),"",NSImage(systemSymbolName:"gearshape",accessibilityDescription:nil),self,#selector(settings(_:)),"Settings")
-        v.shape(NSRect(x:16,y:50,width:270,height:30),NSColor.black.withAlphaComponent(0.3),15)
+        _ = v.button(NSRect(x:264,y:12,width:30,height:30),"",NSImage(systemSymbolName:"gearshape",accessibilityDescription:nil),self,#selector(settings(_:)),"Settings")
+        v.shape(NSRect(x:16,y:48,width:278,height:30),NSColor.black.withAlphaComponent(0.3),15)
         for (index,p) in Provider.allCases.enumerated() {
-            let frame=NSRect(x:index==0 ? 18:143,y:52,width:index==0 ? 125:141,height:26)
+            let frame=NSRect(x:index==0 ? 18:145,y:50,width:index==0 ? 127:147,height:26)
             if p==selected { v.shape(frame,.white.withAlphaComponent(0.20),13) }
             let logo = marks[p]!.copy() as! NSImage
             logo.size=NSSize(width:16,height:16)
@@ -66,32 +119,71 @@ extension App {
             b.attributedTitle=caption
             b.tag=index;b.setAccessibilityValue(p==selected ? "Selected":"")
         }
-        var y:CGFloat=94
-        if rows.isEmpty { v.label(busy ? "Reading quota…" : "Quota unavailable",17,y+16,13,.secondaryLabelColor) }
+        var y:CGFloat=78
+        if let primary {
+            let iv=NSImageView(frame:NSRect(x:22,y:y+15,width:76,height:76))
+            iv.image=gauge(selected,remaining)
+            v.addSubview(iv)
+            if active && style == .flow {
+                let glow=MotionView(frame:iv.frame.insetBy(dx:-4,dy:-4))
+                v.addSubview(glow)
+                glow.aurora(center:CGPoint(x:42,y:42),radius:34,moving:moving)
+            }
+            let color=remaining.map { $0<20 ? quotaColor($0) : NSColor.white } ?? .white
+            let digits=remaining.map(String.init) ?? "—"
+            let width=v.label(digits,113,y+32,35,color,.semibold)
+            if remaining != nil { v.label("%",111+width,y+36,23,color,.medium) }
+            let title=primary.group.isEmpty ? primary.window+" remaining" : primary.key
+            v.label(title,113,y+61,13,.white,.medium,maxWidth:182)
+            v.label(primary.countdown,113,y+81,11.5,.secondaryLabelColor,maxWidth:182)
+            y+=106
+        } else {
+            v.label(busy ? "Reading quota…" : "Quota unavailable",16,y+25,13,.secondaryLabelColor)
+            y+=53
+        }
+        let divider=NSColor.white.withAlphaComponent(0.16)
         for group in groups {
-            if !group.isEmpty { v.label(group,17,y+8,12,.secondaryLabelColor,.semibold);y+=24 }
+            if headers.contains(group) {
+                v.shape(NSRect(x:17,y:y,width:276,height:0.6),divider,0)
+                v.label(group,15,y+16,12,.secondaryLabelColor,.semibold,maxWidth:280)
+                y+=31
+            }
             for row in rows where row.group==group {
-                let color = quotaColor(row.remaining)
-                v.label(row.window,17,y+8,13,.labelColor,.medium)
-                v.label(row.countdown,94,y+8,11.5,.secondaryLabelColor)
-                v.label(row.expired ? "—":"\(row.remaining)%",286,y+8,13,row.remaining<20 ? color:.labelColor,.semibold,right:true)
-                v.shape(NSRect(x:19,y:y+22,width:264,height:4),.white.withAlphaComponent(0.16),2)
+                let color=quotaColor(row.remaining)
+                let reading=row.expired ? "—" : "\(row.remaining)%"
+                v.label(row.window,15,y+8,13,.white,.medium,maxWidth:77)
+                v.label(row.countdown,92,y+8,11.5,.secondaryLabelColor,maxWidth:154)
+                v.label(reading,295,y+8,13,!row.expired && row.remaining<20 ? color:.white,.semibold,right:true)
+                v.shape(NSRect(x:17,y:y+22,width:276,height:4),divider,2)
                 if !row.expired && row.remaining>0 {
-                    v.shape(NSRect(x:19,y:y+22,width:2.64*CGFloat(row.remaining),height:4),color,2)
+                    let bar=CAGradientLayer()
+                    bar.frame=NSRect(x:17,y:y+22,width:2.76*CGFloat(row.remaining),height:4)
+                    bar.colors=[(row.remaining<20 ? color : ice).cgColor,color.cgColor]
+                    bar.startPoint=CGPoint(x:0,y:0.5)
+                    bar.endPoint=CGPoint(x:1,y:0.5)
+                    bar.cornerRadius=2
+                    v.layer?.addSublayer(bar)
                 }
-                y+=40
+                let button=v.button(NSRect(x:14,y:y-4,width:282,height:36),"",nil,self,#selector(chooseRow(_:)),"Show \(row.key) in menu bar · \(reading)")
+                button.identifier=NSUserInterfaceItemIdentifier(row.key)
+                button.isTransparent=true
+                y+=39
             }
         }
-        if failed { v.label(rows.isEmpty ? "Check the CLI and sign-in, then refresh." : "Refresh failed · Last known quota",17,height-65,11,amber) }
-        v.shape(NSRect(x:19,y:height-49,width:264,height:0.6),.white.withAlphaComponent(0.16),0)
-        let y0=height-25
+        if failed { v.label(primary == nil ? "Check the CLI and sign-in, then refresh." : "Refresh failed · Last known quota",15,height-58,11,amber) }
+        v.shape(NSRect(x:17,y:height-46,width:276,height:0.6),divider,0)
+        let y0=height-23
         if active {
-            let bars = MotionView(frame:NSRect(x:18,y:y0-6,width:12,height:12))
-            v.addSubview(bars)
-            bars.addPulse(origin:CGPoint(x:1,y:6),scale:1,moving:moving)
-        } else { v.shape(NSRect(x:19,y:y0-3,width:6,height:6),done ? mint:.lightGray,3) }
-        v.label(active ? "Working":done ? "Finished":count==nil ? "Activity unavailable":"Idle",active ? 34:30,y0,12,active || done ? mint:.secondaryLabelColor,.medium)
-        if let count { v.label(count==0 ? "No active sessions":"\(count) active session"+(count==1 ? "":"s"),286,y0,12,.secondaryLabelColor,.regular,right:true) }
+            let badge=MotionView(frame:NSRect(x:17,y:y0-7,width:14,height:14))
+            v.addSubview(badge)
+            if style == .pulse {
+                badge.addPulse(origin:CGPoint(x:1,y:7),scale:1,moving:moving)
+            } else {
+                badge.aurora(center:CGPoint(x:7,y:7),radius:5.4,moving:moving)
+            }
+        } else { v.shape(NSRect(x:17,y:y0-3,width:6,height:6),done ? mint:.lightGray,3) }
+        v.label(active ? "Working":done ? "Finished":count==nil ? "Activity unavailable":"Idle",active ? 35:28,y0,12,active || done ? mint:.secondaryLabelColor,.medium)
+        if let count { v.label(count==0 ? "No active sessions":"\(count) active session"+(count==1 ? "":"s"),295,y0,12,.secondaryLabelColor,.regular,right:true) }
         glass.contentView=v
         glass.setFrameSize(size)
         pop.contentSize=size
