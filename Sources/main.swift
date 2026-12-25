@@ -8,21 +8,19 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     lazy var item=NSStatusBar.system.statusItem(withLength:barLayout.width(nil))
     let pop=NSPopover()
     let glass=NSGlassEffectView()
-    weak var pulse:PulseView?
+    private let motion = MotionView()
     var selected=Provider(rawValue:UserDefaults.standard.string(forKey:"provider") ?? "") ?? .codex
-    var watch:Watch?
-    let reader=DispatchQueue(label:"Usagi.activity",qos:.utility)
-    let log=CodexLog()
-    var cache=[Provider:[Limit]]()
-    var times=[Provider:Date]()
-    var pending=Set<Provider>(), errors=Set<Provider>()
-    var limits:[Limit] { cache[selected] ?? [] }
+    var monitor:ActivityMonitor?
+    var cache=[Provider:QuotaCache]()
+    var pending=Set<Provider>()
+    var limits:[Limit] { cache[selected]?.rows ?? [] }
     var busy:Bool { pending.contains(selected) }
-    var failed:Bool { errors.contains(selected) }
+    var failed:Bool { cache[selected]?.stale ?? false }
     var count:Int?
     var active:Bool { (count ?? 0)>0 }
     var done=false
-    var animation:Timer?,minute:Timer?,completion:Timer?
+    var moving: Bool { active && !asleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var minute:Timer?,completion:Timer?
     var interval:TimeInterval { selected == .ag ? 300:900 }
     var key:String { "window."+selected.rawValue }
     var chosen:Limit? { limits.first{$0.key==prefs.string(forKey:key)} ?? limits.first }
@@ -32,6 +30,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         button.target=self;button.action=#selector(clicked(_:))
         button.sendAction(on:[.leftMouseUp,.rightMouseUp])
         button.imagePosition = .imageOnly
+        button.addSubview(motion)
         let vc=NSViewController()
         glass.cornerRadius=22;glass.appearance=NSAppearance(named:.darkAqua)
         vc.view=glass
@@ -47,106 +46,90 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         NotificationCenter.default.addObserver(self,selector:#selector(redraw),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(redraw),name:NSNotification.Name("AppleInterfaceThemeChangedNotification"),object:nil)
         select(selected)
-        let timer=Timer(timeInterval:60,repeats:true){ [weak self] _ in self?.tick() }
+        let timer=Timer(timeInterval:30,repeats:true){ [weak self] _ in self?.tick() }
         timer.tolerance=5;RunLoop.main.add(timer,forMode:.common);minute=timer
     }
     func popoverDidClose(_ notification: Notification) {
         glass.contentView=nil
     }
-    @objc func sleepNow() { asleep=true;animation?.invalidate();animation=nil }
-    @objc func wake() { asleep=false; tick();redraw() }
+    @objc func sleepNow() { asleep=true;monitor=nil;redraw() }
+    @objc func wake() { asleep=false; if monitor==nil { startMonitoring() }; tick();redraw() }
     func tick() {
         guard !asleep else { return }
-        checkActivity(nil)
         refreshIfNeeded()
         if pop.isShown { layout() }
         drawItem()
     }
     func refreshIfNeeded() {
-        let age=Date().timeIntervalSince(times[selected] ?? .distantPast)
-        if age >= interval || (age>45 && limits.contains(where:{$0.expired})) { manualRefresh() }
+        if (cache[selected] ?? QuotaCache()).due(at:Date(),interval:interval) { manualRefresh() }
     }
     func select(_ p:Provider) {
         selected=p;prefs.set(p.rawValue,forKey:"provider")
-        count=nil;done=false;completion?.invalidate()
-        watch=Watch(p){ [weak self] paths in self?.checkActivity(paths) }
-        checkActivity(nil);refreshIfNeeded();redraw()
+        startMonitoring()
+        refreshIfNeeded();redraw()
     }
-    func checkActivity(_ paths:[String]?) {
-        let provider=selected
-        reader.async { [self] in
-            let a:Activity
-            if provider == .codex { a=log.read(paths ?? log.recent()) }
-            else { a=Activity(count:agCount()) }
-            DispatchQueue.main.async { [self] in
-                guard provider==selected else { return }
-                var change = count != a.count
-                if !a.limits.isEmpty && a.timestamp > (times[provider] ?? .distantPast) && a.timestamp.timeIntervalSinceNow > -900 {
-                    change = change || limits != a.limits || failed
-                    cache[provider]=a.limits;times[provider]=a.timestamp;errors.remove(provider)
-                }
-                guard change else { return }
-                let finished=active && a.count==0 && (provider == .ag || a.completed)
-                count=a.count
-                if active { done=false;completion?.invalidate() }
-                if finished {
-                    done=true;completion?.invalidate()
-                    completion=Timer.scheduledTimer(withTimeInterval:5,repeats:false){ [weak self] _ in
-                        self?.done=false;self?.redraw()
-                    }
-                }
-                redraw()
+    func startMonitoring() {
+        count=nil;done=false;completion?.invalidate()
+        monitor=ActivityMonitor(selected) { [weak self] in self?.update($0) }
+    }
+    func update(_ a:Activity) {
+        let finished = a.count==0 && (selected == .ag ? active : a.completed)
+        var change = count != a.count || finished
+        if !a.limits.isEmpty && a.timestamp > (cache[selected]?.updated ?? .distantPast) && a.timestamp.timeIntervalSinceNow > -900 {
+            change = change || limits != a.limits || failed
+            cache[selected,default:QuotaCache()].receive(a.limits,started:a.timestamp)
+        }
+        guard change else { return }
+        count=a.count
+        done=finished
+        completion?.invalidate()
+        if finished {
+            completion=Timer.scheduledTimer(withTimeInterval:5,repeats:false){ [weak self] _ in
+                self?.done=false;self?.redraw()
             }
         }
+        redraw()
     }
     @objc func manualRefresh() {
         guard !busy && !asleep else { return }
-        let p=selected
+        let p=selected, started=Date()
         pending.insert(p);redraw()
         DispatchQueue.global(qos:.utility).async {
             let rows=fetch(p)
             DispatchQueue.main.async { [self] in
                 pending.remove(p)
-                if rows.isEmpty { errors.insert(p) }
-                else { cache[p]=rows;errors.remove(p) }
-                times[p]=Date()
+                cache[p,default:QuotaCache()].receive(rows,started:started)
                 if selected==p { redraw() }
             }
         }
     }
     @objc func redraw() {
-        let animate=active && !asleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if animate && animation==nil {
-            let timer=Timer(timeInterval:0.33,repeats:true){ [weak self] _ in self?.drawItem() }
-            RunLoop.main.add(timer,forMode:.common);animation=timer
-        } else if !animate { animation?.invalidate();animation=nil }
         drawItem()
         let reading = remaining.map { " · \($0)% remaining" } ?? " · Quota unavailable"
-        let tip="Usagi · "+selected.rawValue+" · "+(chosen?.key ?? "")+reading+(failed ? " · Refresh failed":"")
+        let tip="Usagi · "+selected.rawValue+" · "+(chosen?.key ?? "")+reading+(failed ? " · Cached · Refresh failed":"")
         item.button?.toolTip=tip
         item.button?.setAccessibilityLabel(tip+(active ? " · Working":""))
         if pop.isShown { layout() }
     }
-    private var frames=[Int:NSImage]()
     private var imageKey=""
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         if !pop.isShown,let button=item.button { clicked(button) }
         return true
     }
-    var remaining: Int? { chosen?.expired == false && !failed ? chosen?.remaining : nil }
+    var remaining: Int? { chosen?.expired == false ? chosen?.remaining : nil }
     func drawItem() {
         guard let b=item.button else { return }
-        let frame = animation == nil ? 0 : Int(ProcessInfo.processInfo.systemUptime/0.33)%8
-        let phase=Double(frame)/8
         let dark=b.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         let n = remaining
         let width = barLayout.width(n)
         if item.length != width { item.length=width }
-        let key = "\(barLayout)-\(style)-\(selected)-\(n ?? -1)-\(active)-\(done)-\(dark)"
-        if imageKey != key { frames.removeAll(); imageKey=key }
-        if frames[frame] == nil { frames[frame]=statusImage(selected,n,active,done,phase,dark,barLayout,style) }
-        b.image=frames[frame]
-        pulse?.phase=phase*4 * .pi;pulse?.needsDisplay=true
+        let key = "\(barLayout)-\(style)-\(selected)-\(n ?? -1)-\(active)-\(done)-\(dark)-\(moving)"
+        guard key != imageKey else { return }
+        imageKey=key
+        b.image = statusImage(selected,n,active,done,dark,barLayout,style)
+        motion.frame=NSRect(x:(b.bounds.width-width)/2,y:(b.bounds.height-22)/2,width:width,height:22)
+        motion.autoresizingMask=[.minXMargin,.maxXMargin,.minYMargin,.maxYMargin]
+        motion.update(active:active, moving:moving, style:style, layout:barLayout, quota:n, dark:dark)
     }
     @objc func clicked(_ sender:NSStatusBarButton) {
         if pop.isShown { pop.performClose(nil);if NSApp.currentEvent?.type != .rightMouseUp { return } }

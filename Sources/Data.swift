@@ -131,51 +131,27 @@ struct Activity {
     var limits: [Limit] = []
     var timestamp = Date.distantPast
 }
-final class CodexLog {
-    private var offsets = [String:UInt64]()
-    private var running = [String:Date]()
-    private let iso: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
-        return f
-    }()
-    func recent() -> [String] {
-        query(home+"/.codex/state_5.sqlite","SELECT rollout_path FROM threads WHERE archived=0 AND updated_at > strftime('%s','now')-86400 ORDER BY updated_at DESC LIMIT 24") ?? []
+struct QuotaCache {
+    var rows: [Limit] = []
+    var updated = Date.distantPast
+    var retry = Date.distantPast
+    var failures = 0
+    var stale: Bool { failures > 0 }
+
+    func due(at now:Date, interval:TimeInterval) -> Bool {
+        if stale { return now >= retry }
+        let age = now.timeIntervalSince(updated)
+        return age >= interval || (age > 45 && rows.contains { ($0.reset ?? .distantFuture) <= now })
     }
-    func read(_ paths:[String]) -> Activity {
-        var result = Activity()
-        let cutoff = Date().addingTimeInterval(-1800)
-        running = running.filter{$0.value > cutoff}
-        for path in Set(paths) where path.hasPrefix(codexRoot+"/") && path.hasSuffix(".jsonl") {
-            guard let f = FileHandle(forReadingAtPath:path) else { running[path] = nil; offsets[path] = nil; continue }
-            defer { try? f.close() }
-            guard let size = try? f.seekToEnd() else { continue }
-            let previous = offsets[path] ?? 0
-            if previous == size { continue }
-            let start = max(previous > size ? 0 : previous,size > 2_000_000 ? size-2_000_000 : 0)
-            try? f.seek(toOffset:start)
-            guard let data = try? f.read(upToCount:Int(size-start)), let last = data.lastIndex(of:10) else { continue }
-            offsets[path] = start + UInt64(last+1)
-            for row in data[..<last].split(separator:10) {
-                guard row.prefix(120).contains(Data("event_msg".utf8)), let obj = json(Data(row)), obj["type"] as? String == "event_msg",
-                      let p = obj["payload"] as? Object, let type = p["type"] as? String,
-                      let stamp = obj["timestamp"] as? String, let date = iso.date(from:stamp) else { continue }
-                switch type {
-                case "task_started": if date > cutoff { running[path] = date }
-                case "task_complete","turn_aborted":
-                    if type == "task_complete", previous > 0, running[path] != nil { result.completed = true }
-                    running[path] = nil
-                default:
-                    // A large ongoing turn can begin before the initial tail.
-                    if running[path] != nil || (previous == 0 && start > 0 && type == "token_count" && date > cutoff) { running[path] = date }
-                    if type == "token_count",date > result.timestamp,let limits = p["rate_limits"] as? Object,limits["limit_id"] as? String == "codex" {
-                        let parsed = codexLimits(limits)
-                        if !parsed.isEmpty { result.timestamp = date; result.limits = parsed }
-                    }
-                }
-            }
+    mutating func receive(_ values:[Limit], started:Date, now:Date = Date()) {
+        guard started >= updated else { return }
+        if values.isEmpty {
+            failures = min(failures+1,5)
+            retry = now.addingTimeInterval(min(300,Double(30 << (failures-1))))
+        } else {
+            rows = values
+            updated = started
+            failures = 0
         }
-        result.count = running.count
-        return result
     }
 }

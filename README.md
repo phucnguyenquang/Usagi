@@ -20,6 +20,10 @@ Sign in to the provider you want to monitor using its own tools. Usagi uses the 
 
 Usagi reads local session events in `~/.codex` and conversation status databases under `~/.gemini`. It invokes the signed-in provider CLI to refresh quota. Those tools may contact their respective services. Usagi has no analytics backend and stores preferences in macOS user defaults.
 
+Activity uses direct file notifications, with an 80 ms batching window. Usagi watches writes to open Codex rollouts and Antigravity summary databases, including SQLite write-ahead logs. It checks for missed changes about every 10 seconds while working and every 30 seconds while idle. Codex recovery uses the macOS `lsof` utility to identify rollouts still open in Codex. Detection depends on when each provider writes its data.
+
+Codex quota follows session updates with a 15-minute fallback. Antigravity refreshes about every 5 minutes. Failed requests keep unexpired readings and retry with backoff. Hover over the indicator to check for a cached reading. A dashed ring means quota is unavailable. A solid red ring with no remaining quota indicates zero.
+
 Local file formats can change. Antigravity returning to idle signals that work stopped, not whether it succeeded. Approval detection is unavailable.
 
 ## Build
@@ -27,6 +31,7 @@ Local file formats can change. Antigravity returning to idle signals that work s
 With the macOS 26 or newer SDK and Swift command-line tools installed, run the following from the repository root.
 
 ```sh
+./Tests/run.sh
 ./build.sh
 open Usagi.app
 ```

@@ -7,12 +7,6 @@ func pill(_ rect:NSRect,_ color:NSColor) {
     color.setFill()
     NSBezierPath(roundedRect:rect,xRadius:min(rect.width,rect.height)/2,yRadius:min(rect.width,rect.height)/2).fill()
 }
-func waveform(_ x:CGFloat,_ y:CGFloat,_ phase:CGFloat) {
-    for i in 0...2 {
-        let h = 6+3.5*sin(phase+CGFloat(i)*1.8)
-        pill(NSRect(x:x+CGFloat(i)*3.4,y:y-h/2,width:2.1,height:h),mint)
-    }
-}
 final class Canvas:NSView {
     override var isFlipped:Bool { true }
     func label(_ text:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat=13,_ color:NSColor = .labelColor,_ weight:NSFont.Weight = .regular,right:Bool=false) {
@@ -35,10 +29,6 @@ final class Canvas:NSView {
         addSubview(b)
         return b
     }
-}
-final class PulseView:NSView {
-    var phase:CGFloat=0
-    override func draw(_ rect:NSRect) { waveform(1,6,phase) }
 }
 extension App {
     func layout() {
@@ -95,10 +85,10 @@ extension App {
         if failed { v.label(rows.isEmpty ? "Check the CLI and sign-in, then refresh." : "Refresh failed · Last known quota",17,height-65,11,amber) }
         v.shape(NSRect(x:19,y:height-49,width:264,height:0.6),.white.withAlphaComponent(0.16),0)
         let y0=height-25
-        pulse=nil
         if active {
-            let bars = PulseView(frame:NSRect(x:18,y:y0-6,width:12,height:12))
-            v.addSubview(bars);pulse=bars
+            let bars = MotionView(frame:NSRect(x:18,y:y0-6,width:12,height:12))
+            v.addSubview(bars)
+            bars.addPulse(origin:CGPoint(x:1,y:6),scale:1,moving:moving)
         } else { v.shape(NSRect(x:19,y:y0-3,width:6,height:6),done ? mint:.lightGray,3) }
         v.label(active ? "Working":done ? "Finished":count==nil ? "Activity unavailable":"Idle",active ? 34:30,y0,12,active || done ? mint:.secondaryLabelColor,.medium)
         if let count { v.label(count==0 ? "No active sessions":"\(count) active session"+(count==1 ? "":"s"),286,y0,12,.secondaryLabelColor,.regular,right:true) }
