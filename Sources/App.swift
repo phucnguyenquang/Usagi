@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 
 final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     let prefs=UserDefaults.standard
@@ -67,6 +66,8 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(redraw),name:NSNotification.Name("AppleInterfaceThemeChangedNotification"),object:nil)
         if prefs.bool(forKey:"shortcut") && !enableShortcut() { prefs.set(false,forKey:"shortcut") }
         select(selected)
+        do { try LoginItem.reconcile(onError:loginError) }
+        catch { loginError(error) }
         NotificationCenter.default.addObserver(self,selector:#selector(redraw),name:.NSSystemTimeZoneDidChange,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(clockChanged),name:.NSSystemClockDidChange,object:nil)
     }
@@ -298,19 +299,14 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         }
         menu.addItem(withTitle:"Notifications",action:nil,keyEquivalent:"").submenu=notices
         _=add("Toggle Usagi with ⌥⌘U",#selector(toggleShortcut),shortcut != nil)
-        _=add("Launch at Login",#selector(login),SMAppService.mainApp.status == .enabled)
+        _=add("Launch at Login",#selector(login(_:)),LoginItem.state == .on)
         _=add("Quit Usagi",#selector(quit))
         menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.isFlipped ? sender.bounds.maxY:0),in:sender)
     }
-    @objc func login() {
-        let service=SMAppService.mainApp
-        do {
-            if service.status == .enabled { try service.unregister() }
-            else if service.status != .requiresApproval { try service.register() }
-            if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-        } catch {
-            let alert=NSAlert(error:error);alert.runModal()
-        }
+    private func loginError(_ error:Error) { explain(error.localizedDescription) }
+    @objc func login(_ sender:NSMenuItem) {
+        do { try LoginItem.setEnabled(sender.state != .on,onError:loginError) }
+        catch { loginError(error) }
     }
     @objc func quit() { NSApp.terminate(nil) }
 }

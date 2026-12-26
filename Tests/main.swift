@@ -689,3 +689,44 @@ demo.layout()
 precondition((demo.glass.contentView as! Canvas).expanded==false)
 precondition(insight(rapid)==nil)
 print("PASS grouped forecasts, single window expansion, refresh failure and provider isolation")
+
+import ServiceManagement
+
+// No fixture touches the user's login items. An Open at Login entry may
+// exist even though the service itself reports that it isn't registered.
+for status in [SMAppService.Status.notRegistered,.notFound] {
+    precondition(LoginState(status:status,current:true,broken:false) == .on)
+    precondition(LoginState(status:status,current:false,broken:false) == .off)
+    precondition(LoginState(status:status,current:false,broken:true) == .broken)
+}
+precondition(LoginState(status:.enabled,current:false,broken:false) == .on)
+precondition(LoginState(status:.requiresApproval,current:true,broken:false) == .approval)
+let lookupError=NSError(domain:NSPOSIXErrorDomain,code:Int(EPERM))
+precondition(LoginState.canUseList(after:lookupError,status:.notRegistered))
+precondition(!LoginState.canUseList(after:lookupError,status:.requiresApproval))
+for code in [kSMErrorInvalidSignature,kSMErrorLaunchDeniedByUser,kSMErrorAuthorizationFailure] {
+    precondition(!LoginState.canUseList(after:NSError(domain:SMAppServiceErrorDomain,code:Int(code)),status:.notRegistered))
+}
+let installedURL=root.appendingPathComponent("Applications/Usagi.app")
+func brokenEntry(_ id:UInt32=42,_ name:String="Usagi",resolved:URL?=nil,app:URL=installedURL)->Bool {
+    LoginState.ownsBrokenItem(id:id,name:name,resolved:resolved,savedID:42,savedPath:installedURL.path,app:app)
+}
+precondition(brokenEntry())
+precondition(!brokenEntry(43) && !brokenEntry(42,"Other"))
+let devCopy=root.appendingPathComponent("Projects/Usagi.app")
+precondition(!brokenEntry(resolved:devCopy) && !brokenEntry(app:devCopy))
+precondition(!LoginState.ownsBrokenItem(id:42,name:"Usagi",resolved:nil,savedID:nil,savedPath:nil,app:installedURL))
+print("PASS login list and service status, approval, refusal and update identity")
+
+// A broken bookmark must also report a missing target. Never rebind an
+// existing entry on a transient error, a permission failure or a nil error.
+precondition(LoginState.missingTarget(NSError(domain:NSPOSIXErrorDomain,code:Int(ENOENT))))
+precondition(LoginState.missingTarget(NSError(domain:NSOSStatusErrorDomain,code:-43)))
+precondition(LoginState.missingTarget(NSError(domain:NSCocoaErrorDomain,code:NSFileReadNoSuchFileError)))
+precondition(!LoginState.missingTarget(nil))
+precondition(!LoginState.missingTarget(lookupError))
+precondition(!LoginState.missingTarget(NSError(domain:NSPOSIXErrorDomain,code:Int(ETIMEDOUT))))
+precondition(!LoginState.missingTarget(NSError(domain:NSCocoaErrorDomain,code:NSFileReadNoPermissionError)))
+precondition(!LoginState.missingTarget(NSError(domain:"Unrelated",code:Int(ENOENT))))
+precondition(LoginState(status:.requiresApproval,current:false,broken:true) == .approval)
+print("PASS login repair distinguishes missing files from temporary and permission errors")

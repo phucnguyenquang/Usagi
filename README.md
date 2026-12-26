@@ -4,7 +4,7 @@
 
 See how much Codex or Antigravity quota remains and whether a session is working, right in the macOS menu bar.
 
-[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.4.0 from source](#build) · [Release notes](RELEASE_NOTES.md)
+[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.4.1 from source](#build) · [Release notes](RELEASE_NOTES.md)
 
 ## Amber Glass 3.0
 
@@ -36,7 +36,8 @@ Right-click the indicator or open the gear menu. New installs use Dual Ring. If 
 - **Automatically Select Lowest Quota** follows the lowest available reading. It holds near ties within one percentage point unless a warning boundary is crossed. Picking a row returns to manual selection.
 - **Appearance** follows macOS or sets the popover to Light or Dark. **Reset Display** shows a countdown, local time or day and time.
 - **Notifications** offers separate alerts at 20%, 10% and 5% remaining, after a reset and when activity finishes. Quota alerts require a known reset time. Usagi sends the most urgent enabled threshold reached on a refresh and remembers it for that window. It confirms resets on a subsequent provider reading.
-- **Toggle Usagi with ⌥⌘U** registers one global shortcut. The shortcut, automatic selection, alerts and Launch at Login are optional.
+- **Toggle Usagi with ⌥⌘U** registers one global shortcut. The shortcut, automatic selection and alerts are optional.
+- **Launch at Login** starts the installed copy when you sign in. Use the gear menu to turn it on or off. If macOS asks for approval, allow Usagi in System Settings.
 
 <img align="right" src="docs/images/aurora.png" width="144" alt="Aurora rotating along the outer quota ring">
 
@@ -50,17 +51,24 @@ Reduce Motion keeps the activity indicator static. Reduce Transparency or Increa
 
 ## Install
 
-Use Apple silicon and macOS 26 or later for the prebuilt app. Unzip the release and move Usagi.app to Applications. To upgrade, quit Usagi and replace it in its existing location. Settings are stored separately. Releases are ad hoc signed without Apple notarization. macOS may block a download. You can also build locally.
+[Download Usagi 1.4.1](https://github.com/phucnguyenquang/Usagi/releases/download/v1.4.1/Usagi-1.4.1-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
+
+1. Quit Usagi if it’s running. Unzip the release.
+2. Move Usagi.app to Applications. For an upgrade, replace the existing copy at the same path. Settings are stored separately.
+3. Open the installed app once before enabling **Launch at Login**.
+
+Starting with 1.4.1, Usagi checks both Service Management and the Open at Login list. On launch, it can repair a missing target when the entry matches the saved item ID, app name and installation path. Removing the entry in System Settings leaves it off.
 
 Sign in using your provider’s own CLI. Usagi supports Codex, including the CLI bundled with ChatGPT, and Antigravity versions that support `agy usage --json`. Select one provider at a time.
 
 ## Privacy and troubleshooting
 
-Usagi reads local session events under `~/.codex` and conversation status databases under `~/.gemini`. It invokes the signed-in provider CLI for quota updates. The CLI may contact its service. Usagi has no analytics backend and does not read credential files. It stores preferences and notification deduplication state in macOS user defaults. Notifications can reveal the provider, model group, quota and activity status on your screen. They omit conversation text.
+Usagi reads local session events under `~/.codex` and conversation status databases under `~/.gemini`. It invokes the signed-in provider CLI for quota updates. The CLI may contact its service. Usagi has no analytics backend and does not read credential files. It stores preferences, notification deduplication state and its verified login item’s ID and path in macOS user defaults. Notifications can reveal the provider, model group, quota and activity status on your screen. They omit conversation text.
 
 - **Quota unavailable or cached** — Check the CLI installation and sign-in, then click refresh. Failed requests retain unexpired readings and retry with backoff. Codex follows session updates with a 15-minute fallback. Antigravity refreshes about every five minutes. Some accounts only expose one window.
 - **Activity looks delayed** — Detection depends on local writes. Usagi batches events for 80 ms and checks for missed changes about every 10 seconds while active and 30 seconds while idle. It follows open Codex rollouts and Antigravity SQLite databases and write-ahead logs. Two incomplete native Codex scans can trigger a bounded `lsof` fallback. Antigravity returning to idle indicates work stopped. Success and approval status are unknown.
 - **No alerts or shortcut** — Check macOS notification permissions and Focus, or check for another app using ⌥⌘U. Alerts follow the selected provider and do not schedule extra quota requests.
+- **Login item needs attention** — Check System Settings → General → Login Items & Extensions. Approve Usagi there if prompted. If an older entry points to a deleted build and Usagi cannot verify its identity, remove only that stale entry and enable Launch at Login from the installed app.
 
 ## Build
 
@@ -74,7 +82,7 @@ open Usagi.app
 
 ## Performance checks
 
-Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=4 ./Bench/run.sh > halo.csv` for the 45-second open Halo check with simulated quota history in the [1.4.0 release notes](RELEASE_NOTES.md). The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
+Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=4 ./Bench/run.sh > halo.csv` for the 45-second open Halo check with simulated quota history in the [1.4.0 release notes](https://github.com/phucnguyenquang/Usagi/releases/tag/v1.4.0). The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
 
 ## Credits
 

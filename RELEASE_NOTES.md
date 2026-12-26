@@ -1,3 +1,27 @@
+# Usagi 1.4.1 · Build 12
+
+## Launch at Login
+
+Usagi now checks both macOS Service Management and the Open at Login list. The menu can recognize an existing entry for the installed app even when Service Management reports it as unregistered. After you change the toggle, Usagi checks the result once macOS has had time to update the list.
+
+When Usagi starts after an in-place update, it can repair a broken link if the saved item ID, app name and installation path match and macOS reports the target is missing. Temporary lookup errors and permission failures leave the entry alone. If you remove the item in System Settings, Usagi leaves it off.
+
+## Install or upgrade
+
+For Apple silicon Macs running macOS 26 or later. Quit Usagi, unzip **Usagi-1.4.1-macOS-arm64.zip** and replace Usagi.app in its existing Applications folder. Open the installed copy once. Your saved settings carry over.
+
+For a first install, move the app to Applications before enabling **Launch at Login** in the gear menu. If an old entry points to a deleted project build and Usagi cannot verify ownership, remove only that stale entry in **System Settings → General → Login Items & Extensions**, then enable the toggle in the installed copy.
+
+The app is ad hoc signed and has no Apple notarization. macOS may block the download. You can also [build from source](https://github.com/phucnguyenquang/Usagi/tree/v1.4.1#build).
+
+SHA-256 `588e65628433f0892c1ebfdb6f549c252b60223dcc9e960c08ecaf8b7d485e59`
+
+## Verification
+
+All 24 offline regression groups passed. Simulated checks covered delayed registration, rapid toggles, repair, external removal and approval. The extracted app passed strict signature and arm64 checks.
+
+The preceding local build passed a live off/on test and launched through its saved entry. The 1.4.1 check read that entry without changing login settings. A full macOS sign-out and sign-in was not tested.
+
 # Usagi 1.4.0 · Build 10
 
 ## Amber Glass 3.0
