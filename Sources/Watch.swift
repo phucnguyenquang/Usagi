@@ -8,10 +8,8 @@ final class Watch {
     private var sources=[String:DispatchSourceFileSystemObject]()
     private var changed=Set<String>()
     private var scheduled=false
-    private let provider:Provider
     private let receive:(Set<String>?) -> Void
     init(_ provider:Provider, receive:@escaping (Set<String>?)->Void) {
-        self.provider=provider
         self.receive=receive
         if provider == .ag { attachDatabases();return }
         var ctx=FSEventStreamContext(version:0,info:Unmanaged.passUnretained(self).toOpaque(),retain:nil,release:nil,copyDescription:nil)
@@ -23,7 +21,13 @@ final class Watch {
             if (0..<n).contains(where:{ flags[$0] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 }) {
                 watcher.receive(nil)
             }
-            for path in paths where path.hasSuffix(".jsonl") {
+            for (i,raw) in paths.enumerated() where raw.hasSuffix(".jsonl") {
+                // A live vnode already batches ordinary writes. Keep creation,
+                // replacement and rename events even for a familiar path.
+                let ordinary=UInt32(kFSEventStreamEventFlagItemModified | kFSEventStreamEventFlagItemIsFile)
+                if flags[i] == ordinary && watcher.sources[raw] != nil { continue }
+                let path=canonical(raw)
+                if flags[i] == ordinary && watcher.sources[path] != nil { continue }
                 watcher.attach(path)
                 watcher.queue(path)
             }
@@ -33,6 +37,7 @@ final class Watch {
             FSEventStreamStart(stream)
         }
     }
+    func track(_ path:String) { attach(path) }
     func sync(_ paths:Set<String>) {
         for path in sources.keys where !paths.contains(path) { sources.removeValue(forKey:path)?.cancel() }
         for path in paths { attach(path) }
@@ -113,21 +118,42 @@ final class ActivityMonitor {
         RunLoop.main.add(timer,forMode:.common)
         recovery=timer
     }
+    private let summaries=Summaries()
+    private var reading=false
+    private var fullPending=false
+    private var changed=Set<String>()
+    private var nextFallback=0.0
+
     func check(_ paths:Set<String>?=nil) {
-        if provider == .ag && paths == nil { watch.attachDatabases() }
-        reader.async { [weak self,log,provider] in
+        if reading {
+            if let paths { changed.formUnion(paths) } else { fullPending=true }
+            return
+        }
+        reading=true
+        if provider == .ag && paths == nil {
+            // A full summary read includes every root already queued.
+            changed.removeAll()
+            watch.attachDatabases()
+        }
+        reader.async { [weak self,log,provider,summaries,nextFallback] in
             guard self != nil else { return }
             if provider == .codex && paths == nil {
-                let opened=openRollouts()
+                // An FD may close between enumeration and inspection.
+                let native=nativeRollouts() ?? nativeRollouts()
+                let now=ProcessInfo.processInfo.systemUptime
+                let fallback=native==nil && now>=nextFallback
+                let opened=fallback ? openRollouts() : native
                 let targets=log.recent().union(opened ?? [])
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    self.watch.sync(targets)
+                    if fallback { self.nextFallback=now+60 }
+                    if opened != nil { self.watch.sync(targets) }
+                    else { targets.forEach { self.watch.track($0) } }
                     self.readAfterAttach(opened)
                 }
                 return
             }
-            let a=provider == .ag ? Activity(count:agCount()) : log.read(paths ?? [])
+            let a=provider == .ag ? Activity(count:summaries.count(paths)) : log.read(paths ?? [])
             DispatchQueue.main.async { [weak self] in self?.deliver(a,full:paths==nil) }
         }
     }
@@ -138,12 +164,21 @@ final class ActivityMonitor {
         }
     }
     private func deliver(_ a:Activity,full:Bool) {
-        let busy=(a.count ?? 0)>0
+        let busy=a.count.map { $0>0 } ?? working
         if full || working != busy {
             working=busy
             schedule()
         }
         receive(a)
+        reading=false
+        if fullPending {
+            fullPending=false
+            check()
+        } else if !changed.isEmpty {
+            let paths=changed
+            changed.removeAll()
+            check(paths)
+        }
     }
     deinit { recovery?.invalidate() }
 }

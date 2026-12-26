@@ -20,7 +20,8 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     var active:Bool { (count ?? 0)>0 }
     var done=false
     var moving: Bool { active && !asleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    var minute:Timer?,completion:Timer?
+    var deadlineTimer:Timer?,completion:Timer?
+    var rendered:PopoverState?
     var interval:TimeInterval { selected == .ag ? 300:900 }
     var key:String { "window."+selected.rawValue }
     var chosen:Limit? { limits.first{$0.key==prefs.string(forKey:key)} ?? limits.first }
@@ -46,14 +47,32 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         NotificationCenter.default.addObserver(self,selector:#selector(redraw),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(redraw),name:NSNotification.Name("AppleInterfaceThemeChangedNotification"),object:nil)
         select(selected)
-        let timer=Timer(timeInterval:30,repeats:true){ [weak self] _ in self?.tick() }
-        timer.tolerance=5;RunLoop.main.add(timer,forMode:.common);minute=timer
+        NotificationCenter.default.addObserver(self,selector:#selector(clockChanged),name:.NSSystemClockDidChange,object:nil)
+    }
+    @objc func clockChanged() {
+        deadlineTimer?.invalidate()
+        monitor?.check()
+        tick()
+    }
+    func scheduleDeadline() {
+        let now=Date()
+        let next=cache[selected]?.nextWake(at:now,interval:interval,visible:pop.isShown,busy:busy)
+        if deadlineTimer?.isValid==true,deadlineTimer?.fireDate==next,!asleep { return }
+        deadlineTimer?.invalidate()
+        deadlineTimer=nil
+        guard !asleep,let next else { return }
+        let timer=Timer(fire:max(next,now.addingTimeInterval(0.01)),interval:0,repeats:false) { [weak self] _ in
+            self?.tick()
+        }
+        timer.tolerance=pop.isShown ? 0.2:1
+        RunLoop.main.add(timer,forMode:.common)
+        deadlineTimer=timer
     }
     func popoverDidClose(_ notification: Notification) {
-        glass.contentView=nil
+        glass.contentView=nil;rendered=nil;scheduleDeadline()
     }
     @objc func sleepNow() { asleep=true;monitor=nil;redraw() }
-    @objc func wake() { asleep=false; if monitor==nil { startMonitoring() }; tick();redraw() }
+    @objc func wake() { asleep=false; if monitor==nil { startMonitoring() }; tick() }
     func tick() {
         guard !asleep else { return }
         refreshIfNeeded()
@@ -77,8 +96,10 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         if !a.limits.isEmpty && a.timestamp > (cache[selected]?.updated ?? .distantPast) && a.timestamp.timeIntervalSinceNow > -900 {
             change = change || limits != a.limits || failed
             cache[selected,default:QuotaCache()].receive(a.limits,started:a.timestamp)
+            if !change { scheduleDeadline() }
         }
         guard change else { return }
+        if done && a.count==0 && !finished { redraw();return }
         count=a.count
         done=finished
         completion?.invalidate()
@@ -106,10 +127,13 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         drawItem()
         let reading = remaining.map { " · \($0)% remaining" } ?? " · Quota unavailable"
         let tip="Usagi · "+selected.rawValue+" · "+(chosen?.key ?? "")+reading+(failed ? " · Cached · Refresh failed":"")
-        item.button?.toolTip=tip
-        item.button?.setAccessibilityLabel(tip+(active ? " · Working":""))
+        if item.button?.toolTip != tip { item.button?.toolTip=tip }
+        let label=tip+(active ? " · Working":"")
+        if label != lastLabel { item.button?.setAccessibilityLabel(label);lastLabel=label }
+        scheduleDeadline()
         if pop.isShown { layout() }
     }
+    private var lastLabel=""
     private var imageKey=""
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
         if !pop.isShown,let button=item.button { clicked(button) }
@@ -137,6 +161,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         }
         refreshIfNeeded();layout()
         pop.show(relativeTo:sender.bounds,of:sender,preferredEdge:.minY)
+        scheduleDeadline()
     }
     @objc func choose(_ sender:AnyObject) { select(Provider.allCases[sender.tag]) }
     @objc func pick(_ sender:NSMenuItem) { prefs.set(sender.title,forKey:key);redraw() }

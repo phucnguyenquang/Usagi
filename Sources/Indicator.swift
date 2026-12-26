@@ -1,5 +1,7 @@
 import AppKit
 
+private let burntOrange=NSColor(srgbRed:242/255,green:104/255,blue:34/255,alpha:1)
+
 enum BarLayout: String, CaseIterable {
     case compact = "Compact", numeric = "Numeric", ring = "Ring Only", micro = "Micro"
 
@@ -74,7 +76,7 @@ func statusImage(_ provider: Provider, _ n: Int?, _ active: Bool, _ done: Bool,
         if !active {
             let path = NSBezierPath()
             path.move(to:NSPoint(x:2,y:5.5));path.line(to:NSPoint(x:4.5,y:3));path.line(to:NSPoint(x:9,y:8))
-            path.lineWidth=1.8;path.lineCapStyle = .round;mint.setStroke();path.stroke()
+            path.lineWidth=1.8;path.lineCapStyle = .round;orange.setStroke();path.stroke()
         }
         ctx.restoreGState()
     }
@@ -105,7 +107,7 @@ final class MotionView: NSView {
             bar.bounds=CGRect(x:0,y:0,width:2.1*scale,height:9.5*scale)
             bar.position=CGPoint(x:origin.x+(1.05+CGFloat(i)*3.4)*scale,y:origin.y)
             bar.cornerRadius=scale
-            bar.backgroundColor=mint.cgColor
+            bar.backgroundColor=orange.cgColor
             layer?.addSublayer(bar)
             let values=(0...32).map { k in
                 (6+3.5*sin(Double(k)*Double.pi/16+Double(i)*1.8))/9.5
@@ -119,13 +121,15 @@ final class MotionView: NSView {
         }
     }
 
-    // Paint the whole trail once. A single compositor transform moves it
-    // independently of the quota arc, even at 0% or with no quota data.
-    func aurora(center:CGPoint, radius:CGFloat, moving:Bool, dark:Bool = true) {
-        wantsLayer=true
+    // Only immutable pixels are shared. Each view owns its animation and layer.
+    private struct TrailKey:Hashable {
+        let radius:CGFloat, dark:Bool, scale:CGFloat
+    }
+    private static var trails=[TrailKey:CGImage]()
+    private func bitmap(radius:CGFloat,dark:Bool,scale:CGFloat,c:CGFloat)->CGImage? {
+        let key=TrailKey(radius:radius,dark:dark,scale:window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1)
+        if let bitmap=Self.trails[key] { return bitmap }
         let large = radius > 20
-        let scale:CGFloat = large ? 1.7 : radius < 8 ? 0.78 : 1
-        let c = ceil(radius + 4*scale)
         let image=NSImage(size:NSSize(width:2*c,height:2*c))
         image.lockFocus()
         func dot(_ angle:CGFloat, _ size:CGFloat, _ color:NSColor) {
@@ -137,18 +141,28 @@ final class MotionView: NSView {
         for i in 0...40 {
             let u=CGFloat(i)/40
             let angle=0.85+(1-u)*(large ? 1.13 : 1.75)
-            let color=NSColor(srgbRed:0.76-0.55*u,green:0.48+0.52*u,blue:1-0.08*u,alpha:1)
+            let color=NSColor(srgbRed:min(1,(242+26*u)/255),green:(104+75*u)/255,blue:(34+73*u)/255,alpha:1)
             dot(angle,1.5+u,color.withAlphaComponent(0.035*u))
             dot(angle,0.46+0.98*u,color.withAlphaComponent(0.94*u))
         }
-        dot(0.85,3.3,NSColor.cyan.withAlphaComponent(0.22))
-        dot(0.85,2,dark ? mint : .systemTeal)
+        dot(0.85,3.3,orange.withAlphaComponent(0.22))
+        dot(0.85,2,dark ? apricot : burntOrange)
         dot(0.85,1.12,.white)
         image.unlockFocus()
+        guard let bitmap=image.cgImage(forProposedRect:nil,context:nil,hints:nil) else { return nil }
+        if Self.trails.count>=16 { Self.trails.removeAll(keepingCapacity:true) }
+        Self.trails[key]=bitmap
+        return bitmap
+    }
+
+    func aurora(center:CGPoint, radius:CGFloat, moving:Bool, dark:Bool = true) {
+        wantsLayer=true
+        let scale:CGFloat=radius>20 ? 1.7 : radius<8 ? 0.78 : 1
+        let side=2*ceil(radius+4*scale)
         let trail=CALayer()
-        trail.bounds=CGRect(origin:.zero,size:image.size)
+        trail.bounds=CGRect(x:0,y:0,width:side,height:side)
         trail.position=center
-        trail.contents=image.cgImage(forProposedRect:nil,context:nil,hints:nil)
+        trail.contents=bitmap(radius:radius,dark:dark,scale:scale,c:side/2)
         layer?.addSublayer(trail)
         if moving {
             let spin=CABasicAnimation(keyPath:"transform.rotation.z")
@@ -183,7 +197,7 @@ final class MotionView: NSView {
         }
         layer?.sublayers?.forEach { $0.removeFromSuperlayer() }
         guard active else { return }
-        let accent = dark ? mint : NSColor(srgbRed:0,green:0.53,blue:0.42,alpha:1)
+        let accent = dark ? orange : burntOrange
         let small = layout == .micro
         let r: CGFloat = small ? 7 : 10
         let center = CGPoint(x:r+1,y:11)
