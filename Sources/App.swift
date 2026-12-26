@@ -17,6 +17,8 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     var busy:Bool { pending.contains(selected) }
     var failed:Bool { cache[selected]?.stale ?? false }
     var count:Int?
+    // Duration of the current contiguous activity observed by Usagi.
+    var workingSince:Date?
     var active:Bool { (count ?? 0)>0 }
     var outcome:ActivityEnd?
     var moving: Bool { active && !asleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
@@ -75,7 +77,18 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     }
     func scheduleDeadline() {
         let now=Date()
-        let next=cache[selected]?.nextWake(at:now,interval:interval,visible:pop.isShown && resetFormat == .relative,busy:busy)
+        var next=cache[selected]?.nextWake(at:now,interval:interval,visible:pop.isShown && resetFormat == .relative,busy:busy)
+        if pop.isShown,active,let start=workingSince {
+            let elapsed=max(0,now.timeIntervalSince(start))
+            let minute=start.addingTimeInterval((floor(elapsed/60)+1)*60)
+            next=min(next ?? minute,minute)
+        }
+        if pop.isShown,let cached=cache[selected],!cached.stale,let row=pair.outer,
+           let projection=cached.trends[row.key]?.projection,projection.time>now {
+            // Retire a depletion estimate as soon as it passes. Only the
+            // provider's own deadline can trigger a refresh.
+            next=min(next ?? projection.time,projection.time)
+        }
         if deadlineTimer?.isValid==true,deadlineTimer?.fireDate==next,!asleep { return }
         deadlineTimer?.invalidate()
         deadlineTimer=nil
@@ -106,7 +119,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         refreshIfNeeded();redraw()
     }
     func startMonitoring() {
-        count=nil;outcome=nil;completion?.invalidate()
+        count=nil;workingSince=nil;outcome=nil;completion?.invalidate()
         monitor=ActivityMonitor(selected) { [weak self] in self?.update($0) }
     }
     func update(_ a:Activity) {
@@ -128,6 +141,8 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         }
         guard change else { return }
         if outcome != nil && a.count==0 && end==nil { redraw();return }
+        if (a.count ?? 0)==0 { workingSince=nil }
+        else if !active { workingSince=Date() }
         count=a.count
         outcome=end
         completion?.invalidate()

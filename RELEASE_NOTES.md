@@ -1,3 +1,37 @@
+# Usagi 1.4.0 · Build 10
+
+## Amber Glass 3.0
+
+Halo now estimates how much five-hour quota you’ll have at reset. If your current pace would use it up sooner, Halo estimates when. Click the summary when a chevron appears to see the forecast. The solid line shows recent readings and the dashed line shows the projection.
+
+- **Weekly budget** spreads the remaining weekly allowance over the time left. For example, 64% over 3 days and 6 hours works out to about 19.7% of the full weekly allowance per day.
+- **Working time** shows how long Usagi has continuously observed activity across sessions. Switching providers or waking from sleep starts a new observation.
+- **Dual Ring and Aurora** keep the existing menu bar, glow and synchronized 2.64-second rotation. Expanding the chart leaves the active animation layers in place.
+
+Usagi needs a known five-hour reset and at least three readings spanning 15 minutes with a drop of two percentage points or more. It keeps up to one hour of samples in memory for each provider and model group. A changed reset, rising balance or gap over 30 minutes starts a new series. Failed refreshes pause forecasts. Estimates assume the recent pace continues. They never change provider readings, alerts or request frequency.
+
+## Install or upgrade
+
+For Apple silicon Macs running macOS 26 or later. Quit Usagi, unzip **Usagi-1.4.0-macOS-arm64.zip** and replace Usagi.app in its existing location. Saved settings carry over. The app is ad hoc signed and has no Apple notarization, so macOS may block the download. You can also [build from source](https://github.com/phucnguyenquang/Usagi/tree/v1.4.0#build).
+
+SHA-256 `edb9e7f9d2ba4c5106306f411699940f5727e8d8190a78b08ef4a3477500ca76`
+
+## Local verification
+
+All 22 offline regression groups passed. A native popover test checked four chart toggles, retained Aurora phase and the return to the provider deadline on close. The extracted ZIP passed strict signature and arm64 checks. The GitHub workflow now supplies the executable before the architecture flag in the packaging check.
+
+| Halo open with Aurora | 1.3.1 | 1.4.0 |
+|---|---:|---:|
+| Mean CPU, one core | 0.238% | 0.260% |
+| P95 CPU, one-second samples | 0.327% | 0.372% |
+| Peak sampled footprint | 36.19 MB | 37.18 MB |
+| Interrupt wakeups | 852 | 866 |
+| lsof calls | 0 | 0 |
+
+[Raw samples](https://github.com/phucnguyenquang/Usagi/blob/v1.4.0/docs/performance/1.4.0-samples.csv) cover two 45-second optimized offline replays on the same Apple silicon Mac running macOS 27.3.1. Each had two seconds of warm-up, one active session, the same quota history and Dual Ring. The forecast was collapsed in 1.4.0. CPU includes the replay driver. An initial baseline run was discarded because the simulated process had not opened its files in time. The replay now checks readiness and verifies activity throughout.
+
+The new summary cost about 0.02 percentage points of mean CPU and 1 MB of peak footprint in this comparison. These short runs do not measure battery life, long-term memory use or forecast accuracy on live accounts.
+
 # Usagi 1.3.1 · Build 9
 
 For Apple silicon Macs running macOS 26 or later. This release includes the features from the unpublished 1.3.0 build.

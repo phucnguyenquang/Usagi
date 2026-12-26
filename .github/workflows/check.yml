@@ -19,4 +19,4 @@ jobs:
           ditto -x -k Usagi.zip extracted
           cmp "$GITHUB_WORKSPACE/Info.plist" extracted/Usagi.app/Contents/Info.plist
           codesign --verify --deep --strict extracted/Usagi.app
-          lipo -verify_arch arm64 extracted/Usagi.app/Contents/MacOS/Usagi
+          lipo extracted/Usagi.app/Contents/MacOS/Usagi -verify_arch arm64

@@ -525,9 +525,9 @@ for theme in [PanelTheme.light,.dark] {
     ui.cache[.codex]=QuotaCache(rows:[soon,later],updated:Date())
     ui.layout()
     let surface=ui.glass.contentView as! Canvas
-    precondition(surface.frame.size==NSSize(width:320,height:282))
+    precondition(surface.frame.size==NSSize(width:320,height:328))
     let target=surface.subviews.compactMap { $0 as? RingTargets }.first!
-    precondition(target.frame.midX==160 && target.frame.midY==143)
+    precondition(target.frame.midX==160 && target.frame.midY==133)
     let fields=surface.subviews.compactMap { $0 as? NSTextField }
     let left=fields.first { $0.stringValue=="82%" }!
     let right=fields.first { $0.stringValue=="64%" }!
@@ -566,3 +566,126 @@ ui.prefs.removeObject(forKey:"theme")
 ui.prefs.removeObject(forKey:"resetFormat")
 ui.sleepNow()
 print("PASS Halo geometry, both appearances, reset modes, hover and emphasis reversal")
+
+let observed=Date(timeIntervalSince1970:floor(Date().timeIntervalSince1970/60)*60)
+let end5=observed.addingTimeInterval(9000)
+let endWeek=observed.addingTimeInterval(3.25*86400)
+func readings(_ n:Int,_ group:String="",reset:Date=end5)->[Limit] {
+    [quotaRow(group,"5-hour",n,reset),quotaRow(group,"Weekly",64,endWeek)]
+}
+func insight(_ cache:QuotaCache,_ time:Date=observed)->QuotaInsight? {
+    cache.insight(OrbitPair(cache.rows,selected:cache.rows.first),at:time,interval:900)
+}
+var history=QuotaCache()
+for (offset,value) in [(-3600,90),(-1800,86),(0,82)] {
+    history.receive(readings(value),started:observed.addingTimeInterval(Double(offset)))
+}
+let forecast=insight(history)!
+precondition(forecast.expandable && forecast.trend?.projection?.remaining==62)
+precondition(forecast.budget=="Weekly budget · 19.7% per day")
+precondition(insight(history,observed.addingTimeInterval(540))?.trend?.projection?.remaining==62)
+precondition(insight(history,observed.addingTimeInterval(901))?.trend==nil)
+var changed=history
+changed.receive(readings(5),started:observed.addingTimeInterval(-1))
+precondition(insight(changed)==forecast)
+changed.receive([],started:observed)
+precondition(insight(changed)?.trend==nil && changed.rows==history.rows)
+for values in [readings(83),readings(82,"Other"),readings(82,reset:end5.addingTimeInterval(60))] {
+    var reset=history
+    reset.receive(values,started:observed.addingTimeInterval(1))
+    precondition(reset.trends.count==1 && reset.trends.values.first?.points.count==1)
+}
+var rapidSamples=QuotaTrend(reset:end5)
+for tick in 0...7200 {
+    rapidSamples.record(90,at:observed.addingTimeInterval(Double(tick)-7200))
+}
+precondition(rapidSamples.points.count<=61 && rapidSamples.projection==nil)
+rapidSamples.record(88,at:observed.addingTimeInterval(1801))
+precondition(rapidSamples.points.count==1)
+var rapid=QuotaCache()
+for (offset,value) in [(-900,35),(-450,20),(0,5)] {
+    rapid.receive(readings(value),started:observed.addingTimeInterval(Double(offset)))
+}
+precondition(insight(rapid)?.trend?.projection?.time==observed.addingTimeInterval(150))
+rapid.receive(readings(0),started:observed.addingTimeInterval(1))
+precondition(insight(rapid,observed.addingTimeInterval(1))?.title=="5-hour quota used up")
+rapid.receive([quotaRow("","Weekly",0,endWeek)],started:observed.addingTimeInterval(2))
+precondition(insight(rapid,observed.addingTimeInterval(2))?.budget=="Weekly budget · 0.0% per day")
+rapid.receive([fresh],started:observed.addingTimeInterval(3))
+precondition(insight(rapid)==nil && rapid.trends.isEmpty)
+print("PASS bounded forecast, sparse and stale readings, depletion, reset, group changes and weekly budget")
+
+let demo=App()
+demo.style = .flow
+demo.selected = .codex
+demo.pop.contentViewController=NSViewController()
+demo.pop.contentViewController?.view=demo.glass
+demo.cache[.codex]=history
+demo.update(Activity(count:2))
+precondition(demo.workingSince != nil)
+demo.workingSince=Date().addingTimeInterval(-1080)
+let startTime=demo.workingSince
+demo.update(Activity(count:1))
+precondition(demo.workingSince==startTime)
+demo.update(Activity(count:2))
+for theme in [PanelTheme.light,.dark] {
+    demo.prefs.set(theme.rawValue,forKey:"theme")
+    demo.layout()
+    let base=demo.glass.contentView as! Canvas
+    let action=base.subviews.compactMap { $0 as? GlassButton }.first { $0.action == #selector(App.toggleForecast) }!
+    let motion=base.subviews.compactMap { ($0 as? MotionView)?.layer?.sublayers?.first }
+    precondition(base.sessionLabel?.stringValue=="2 sessions · 18 min")
+    let footer=base.sessionLabel!.frame
+    for i in 0..<12 {
+        action.performClick(nil)
+        let open=i%2==0
+        precondition(base.expanded==open && base===demo.glass.contentView)
+        precondition(base.bounds.height==(open ? 476:328) && demo.pop.contentSize==base.bounds.size)
+        precondition(base.subviews.allSatisfy { base.bounds.contains($0.frame) })
+        let chart=base.subviews.compactMap { $0 as? ForecastPlot }.first
+        precondition((chart != nil)==open && action.accessibilityLabel()!.contains(open ? "Hide":"Show"))
+        precondition(base.sessionLabel!.frame==footer.offsetBy(dx:0,dy:open ? 148:0))
+        precondition(motion.count==2 && motion.allSatisfy { $0.superlayer != nil })
+        if let chart {
+            let rep=chart.bitmapImageRepForCachingDisplay(in:chart.bounds)!
+            chart.cacheDisplay(in:chart.bounds,to:rep)
+            precondition(chart.trend==forecast.trend)
+        }
+    }
+    demo.popoverDidClose(Notification(name:NSPopover.didCloseNotification))
+    precondition(demo.glass.contentView==nil)
+}
+demo.prefs.removeObject(forKey:"theme")
+demo.update(Activity(count:0))
+precondition(demo.workingSince==nil)
+demo.sleepNow()
+print("PASS forecast disclosure, activity duration, accessibility, both themes and Aurora layer continuity")
+
+var grouped=QuotaCache()
+for (offset,value) in [(-3600,90),(-1800,86),(0,82)] {
+    let rows=[readings(value,"Gemini")[0]]+readings(75,"Claude")
+    grouped.receive(rows,started:observed.addingTimeInterval(Double(offset)))
+}
+precondition(grouped.trends.count==2 && insight(grouped)?.budget==nil)
+precondition(grouped.trends["Claude · 5-hour"]?.projection==nil)
+demo.selected = .ag
+demo.cache[.ag]=grouped
+demo.layout()
+let groupedPanel=demo.glass.contentView as! Canvas
+let initialHeight=groupedPanel.bounds.height
+let modelButtons=groupedPanel.subviews.compactMap { $0 as? GlassButton }.filter {
+    $0.identifier?.rawValue.hasPrefix("Claude") == true
+}
+let initialFrames=modelButtons.map(\.frame)
+demo.toggleForecast()
+precondition(modelButtons.count==2 && groupedPanel.bounds.height==initialHeight+122)
+precondition(modelButtons.map(\.frame)==initialFrames.map { $0.offsetBy(dx:0,dy:122) })
+precondition(groupedPanel.subviews.allSatisfy { groupedPanel.bounds.contains($0.frame) })
+demo.cache[.ag]?.receive([],started:Date())
+demo.layout()
+precondition((demo.glass.contentView as! Canvas).expanded==false && demo.limits==grouped.rows)
+demo.selected = .codex
+demo.layout()
+precondition((demo.glass.contentView as! Canvas).expanded==false)
+precondition(insight(rapid)==nil)
+print("PASS grouped forecasts, single window expansion, refresh failure and provider isolation")

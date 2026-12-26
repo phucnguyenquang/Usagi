@@ -51,10 +51,28 @@ holder.arguments=paths
 print("scenario,second,elapsed,cpu,footprint,interruptWakeups,idleWakeups,diskReadBytes,fdCapacity,sql,sqlMS,lsof,lsofMS,recovery,latencyMS,count,writerThreadCPUms")
 for (index,length) in [90,90,90,60,45,45,60].enumerated() {
     if let only=ProcessInfo.processInfo.environment["ONLY"], !only.contains(String(index)) { continue }
-    if index>=1 && !holder.isRunning { try! holder.run() }
+    if index>=1 && !holder.isRunning {
+        // A standalone popover run can race the fixture's first open().
+        let ready=Pipe()
+        holder.standardOutput=ready
+        holder.environment=["USAGI_SIGNAL_READY":"1"]
+        try! holder.run()
+        var fd=pollfd(fd:ready.fileHandleForReading.fileDescriptor,events:Int16(POLLIN),revents:0)
+        precondition(poll(&fd,1,3000)>0 && ready.fileHandleForReading.availableData==Data([1]))
+    }
     let provider:Provider=index==3 ? .ag:.codex
     ui.selected=provider
     ui.cache[provider]=QuotaCache(rows:[Limit(group:"",window:"5-hour",remaining:82,reset:nil),Limit(group:"",window:"Weekly",remaining:64,reset:nil)],updated:Date())
+    if index==4 {
+        let now=Date()
+        var cache=QuotaCache()
+        for (offset,value) in [(-3600,90),(-1800,86),(0,82)] {
+            cache.receive([Limit(group:"",window:"5-hour",remaining:value,reset:now.addingTimeInterval(9000)),
+                           Limit(group:"",window:"Weekly",remaining:64,reset:now.addingTimeInterval(280800))],
+                          started:now.addingTimeInterval(Double(offset)))
+        }
+        ui.cache[provider]=cache
+    }
     if index==2 || index==4 { writeEvent(0,"task_started") }
     var sent=0.0,latency = -1.0,expected = -1
     ui.monitor=ActivityMonitor(provider) { a in
@@ -62,7 +80,7 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
         if a.count==expected && sent>0 { latency=(CACurrentMediaTime()-sent)*1000;sent=0 }
     }
     run(CACurrentMediaTime()+2)
-    if index==4 { ui.clicked(ui.item.button!);precondition(ui.pop.isShown) }
+    if index==4 { ui.clicked(ui.item.button!);precondition(ui.pop.isShown && ui.active) }
     sqlCount=0;tools=0;recoveries=0;sqlTime=0;toolTime=0
     var last=sample()
     let start=CACurrentMediaTime()
@@ -84,6 +102,7 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
         }
         let writerMS=Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)-writerStart)/1e6
         run(start+Double(second))
+        if index==4 { precondition(ui.pop.isShown && ui.active) }
         let now=CACurrentMediaTime(),r=sample()
         let cpu=Double(r.ri_user_time+r.ri_system_time-last.ri_user_time-last.ri_system_time)*nanosPerTick/1e7/(now-previous)
         let fd=proc_pidinfo(getpid(),PROC_PIDLISTFDS,0,nil,0)/Int32(MemoryLayout<proc_fdinfo>.stride)

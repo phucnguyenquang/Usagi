@@ -4,15 +4,27 @@
 
 See how much Codex or Antigravity quota remains and whether a session is working, right in the macOS menu bar.
 
-[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.3.1 from source](#build) · [Release notes](RELEASE_NOTES.md)
+[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.4.0 from source](#build) · [Release notes](RELEASE_NOTES.md)
 
-## Amber Glass 2.1
+## Amber Glass 3.0
 
-<img src="docs/images/halo.png" width="800" alt="Light and dark Usagi popovers with 82% remaining in five hours and 64% remaining this week, and two active Codex sessions">
+<img src="docs/images/halo.png" width="800" alt="Halo in light mode with 82% remaining and a 62% forecast, alongside the expanded graph and daily budget in dark mode">
 
 **Dual Ring** fits two ordinary readings in 70 points. It expands when a reading reaches 100%. The outer ring and first number show the five-hour percentage remaining. The inner ring and second number show the weekly percentage for the same model group. In the example, `82 · 64` means 82% and 64% remaining. The lower available percentage appears in bold when both values are present and differ. A dashed ring and a dash in the menu bar mean a reading is unavailable. A solid red ring means zero.
 
 Click the indicator to open **Halo**. The five-hour percentage sits to the left of the gauge and the weekly percentage to the right. Hover over either ring to see its local reset day and time. Use the provider name in the header to switch between Codex and Antigravity. Hover over the menu bar for individual limits, reset times, the session count and the last update. The previews use sample data and illustrated backgrounds. The native glass picks up your desktop.
+
+### Read the forecast
+
+Click the insight below the rings when a chevron appears. The solid line shows observed five-hour readings. The dashed line projects the recent pace to the next reset or the point where quota could run out. Click again to collapse the chart.
+
+For example, a fall from 90% to 82% in an hour uses eight percentage points. With 2½ hours until reset, continuing at that pace would leave about **62%**. The rings, menu bar, pinned quota and alerts always use provider readings.
+
+- **Learning your pace** appears until Usagi has at least three samples spanning 15 minutes with a drop of at least two percentage points. A known reset time is required. A failed refresh pauses estimates.
+- **Weekly budget** divides the remaining weekly percentage by the days left. With 64% left for 3 days and 6 hours, that averages **19.7% of the full weekly allowance per day**. During the final day, Usagi shows what remains until reset.
+- **Working time** starts when Usagi first sees activity. It covers overlapping sessions until the last one stops. Switching providers or waking from sleep starts a new observation.
+
+Usagi keeps up to one hour of five-hour samples in memory, grouped by provider and model. A new reset, an increase in quota or a gap over 30 minutes restarts the series. Quitting clears it. Forecasts use existing readings and make no extra requests. Usage can change suddenly, so treat the projection as an estimate.
 
 ## Make it yours
 
@@ -62,7 +74,7 @@ open Usagi.app
 
 ## Performance checks
 
-Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=34 ./Bench/run.sh > replay.csv` for the Antigravity and open Halo checks in the [1.3.1 release notes](RELEASE_NOTES.md). The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
+Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=4 ./Bench/run.sh > halo.csv` for the 45-second open Halo check with simulated quota history in the [1.4.0 release notes](RELEASE_NOTES.md). The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
 
 ## Credits
 

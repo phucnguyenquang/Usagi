@@ -15,6 +15,7 @@ func pill(_ rect:NSRect,_ color:NSColor) {
 }
 struct PopoverState:Equatable {
     let provider:Provider,pair:[String],keys:[String],active:Bool,known:Bool, dark:Bool, format:ResetFormat
+    let hasInsight:Bool
     let outcome:ActivityEnd?,busy:Bool,failed:Bool,moving:Bool,style:ActivityStyle,opaque:Bool
 }
 func lowerQuota(_ value:Int?,than other:Int?)->Bool {
@@ -102,6 +103,8 @@ final class GlassButton:NSButton {
 final class Canvas:NSView {
     // Bind values to the current layout. Closures capture controls, never the canvas.
     var readings=[Int:(Limit,Bool)->Void]()
+    var expanded=false
+    var showInsight:((QuotaInsight,Bool)->Void)?
     var sessionLabel:NSTextField?
     var stamp:NSTextField?
     var refresh:NSButton?
@@ -125,11 +128,18 @@ final class Canvas:NSView {
     var dark=false
     var ink:NSColor { dark ? .white:NSColor(white:0.1,alpha:1) }
     var accent:NSColor { dark ? apricot:NSColor(srgbRed:0.62,green:0.23,blue:0,alpha:1) }
-    func update(_ limits:[Limit],count:Int?,emphasis:String?) {
+    func update(_ limits:[Limit],count:Int?,emphasis:String?,workingSince:Date?) {
         for (index,update) in readings { update(limits[index],limits[index].key==emphasis) }
         if let count,let field=sessionLabel {
-            let text=count==0 ? "No active sessions":"\(count) active session"+(count==1 ? "":"s")
-            updateText(field,text,right:302)
+            if count>0,let start=workingSince {
+                let minutes=max(0,Int(-start.timeIntervalSinceNow/60))
+                let time=minutes==0 ? "<1 min":minutes<60 ? "\(minutes) min":"\(minutes/60)h \(minutes%60)m"
+                updateText(field,"\(count) session"+(count==1 ? "":"s")+" · "+time,right:302,width:200)
+                field.toolTip="Time since Usagi observed continuous activity"
+            } else {
+                let text=count==0 ? "No active sessions":"\(count) active session"+(count==1 ? "":"s")
+                updateText(field,text,right:302)
+            }
         }
     }
     @discardableResult func centered(_ text:String,_ x:CGFloat,_ y:CGFloat,_ size:CGFloat,_ color:NSColor,_ weight:NSFont.Weight = .regular)->NSTextField {
@@ -318,12 +328,82 @@ extension App {
         }
     }
 
+    // Keep the chart inside the existing canvas. Expanding the panel only
+    // moves the views below it, leaving both rotating layers in place.
+    private func addInsight(_ canvas:Canvas,y:CGFloat) {
+        let ink=canvas.ink
+        let background=canvas.shape(NSRect(x:14,y:y,width:292,height:56),
+            NSColor.white.withAlphaComponent(canvas.dark ? 0.09:0.58),16)
+        background.layer?.borderColor=ink.withAlphaComponent(0.09).cgColor
+        background.layer?.borderWidth=0.5
+        let icon=NSImageView(frame:NSRect(x:25,y:y+16,width:24,height:24))
+        icon.image=NSImage(systemSymbolName:"gauge.with.dots.needle.50percent",accessibilityDescription:nil)
+        icon.symbolConfiguration = .init(pointSize:20,weight:.medium)
+        icon.contentTintColor=canvas.accent
+        canvas.addSubview(icon)
+        let title=canvas.field(57,y+17,13.5,ink,.semibold)
+        let detail=canvas.field(57,y+37,12,.secondaryLabelColor)
+        let arrow=NSImageView(frame:NSRect(x:281,y:y+20,width:14,height:16))
+        arrow.contentTintColor=canvas.accent
+        arrow.symbolConfiguration = .init(pointSize:11,weight:.semibold)
+        canvas.addSubview(arrow)
+        let disclosure=canvas.button(background.frame,"",nil,self,#selector(toggleForecast),"Show forecast")
+        disclosure.isTransparent=true
+        disclosure.hoverColor=ink.withAlphaComponent(0.05)
+        var plot:ForecastPlot?
+        var previous:QuotaInsight?
+        var wasOpen=false
+        canvas.showInsight={ [weak canvas] info,expanded in
+            guard let canvas else { return }
+            let open=expanded && info.expandable
+            guard previous != info || open != wasOpen else { return }
+            previous=info
+            wasOpen=open
+            updateText(title,info.title,width:220)
+            updateText(detail,info.detail,width:info.expandable ? 222:238)
+            arrow.isHidden = !info.expandable
+            arrow.image=NSImage(systemSymbolName:open ? "chevron.up":"chevron.down",accessibilityDescription:nil)
+            disclosure.isHidden = !info.expandable
+            let action=open ? "Hide forecast":"Show forecast"
+            disclosure.toolTip=action
+            disclosure.setAccessibilityLabel(action+" · "+info.title+" · "+info.detail)
+            if open,let trend=info.trend {
+                if plot==nil {
+                    let chart=ForecastPlot(frame:NSRect(x:21,y:y+56,width:278,height:0))
+                    chart.ink=ink;chart.accent=canvas.accent
+                    canvas.addSubview(chart)
+                    plot=chart
+                }
+                plot?.update(trend,info:info)
+            } else {
+                plot?.removeFromSuperview()
+                plot=nil
+            }
+            let height:CGFloat=56+(plot?.frame.height ?? 0)
+            let delta=height-background.frame.height
+            guard delta != 0 else { return }
+            // Only the model rows, refresh warning and footer follow this block.
+            let bottom=background.frame.maxY
+            let below=canvas.subviews.filter { $0.frame.minY>=bottom && $0 !== plot }
+            background.frame.size.height=height
+            canvas.frame.size.height+=delta
+            for view in below { view.frame.origin.y+=delta }
+        }
+    }
+
+    @objc func toggleForecast() {
+        guard let v=glass.contentView as? Canvas else { return }
+        v.expanded.toggle()
+        layout()
+    }
+
     func layout() {
         let dark=theme == .dark || (theme == .automatic && NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua)
         let opaque=NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
         let windows=pair
+        let insight=cache[selected]?.insight(windows,at:Date(),interval:interval)
         let state=PopoverState(provider:selected,pair:windows.rows.map(\.key),keys:limits.map(\.key),
-            active:active,known:count != nil,dark:dark,format:resetFormat,outcome:outcome,busy:busy && limits.isEmpty,failed:failed,moving:moving,style:style,opaque:opaque)
+            active:active,known:count != nil,dark:dark,format:resetFormat,hasInsight:insight != nil,outcome:outcome,busy:busy && limits.isEmpty,failed:failed,moving:moving,style:style,opaque:opaque)
         func update(_ v:Canvas) {
             v.refreshing(busy)
             if let stamp=v.stamp {
@@ -335,12 +415,22 @@ extension App {
             let outer=windows.outer?.value,inner=windows.inner?.value
             let emphasis=lowerQuota(outer,than:inner) ? windows.outer?.key:
                 lowerQuota(inner,than:outer) ? windows.inner?.key:nil
-            v.update(limits,count:count,emphasis:emphasis)
+            v.update(limits,count:count,emphasis:emphasis,workingSince:workingSince)
+            if let insight {
+                if !insight.expandable { v.expanded=false }
+                v.showInsight?(insight,v.expanded)
+            }
+            if pop.contentSize != v.frame.size {
+                glass.setFrameSize(v.frame.size)
+                pop.contentSize=v.frame.size
+            }
         }
         if rendered==state,let canvas=glass.contentView as? Canvas {
             update(canvas)
             return
         }
+        let keepOpen=rendered?.provider==selected && rendered?.pair==state.pair &&
+            (glass.contentView as? Canvas)?.expanded==true
         rendered=state
         glass.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
         pop.appearance=glass.appearance
@@ -351,7 +441,7 @@ extension App {
         for i in extras where !groups.contains(limits[i].group) { groups.append(limits[i].group) }
         let hasQuota = !windows.rows.isEmpty
         let top:CGFloat=group.isEmpty ? 49:74
-        let body:CGFloat=hasQuota ? 188:60
+        let body:CGFloat=hasQuota ? (insight==nil ? 188:234):60
         let height=top+body+CGFloat(extras.count*45+groups.filter{ !$0.isEmpty }.count*28)+(failed ? 24:0)+45
         let size=NSSize(width:320,height:height)
         let v=Canvas(frame:NSRect(origin:.zero,size:size))
@@ -366,7 +456,7 @@ extension App {
         let divider=v.ink.withAlphaComponent(0.16)
         if !group.isEmpty { v.label(group,17,68,13,.labelColor,.semibold) }
         if hasQuota {
-            let center=CGPoint(x:160,y:top+94)
+            let center=CGPoint(x:160,y:top+(insight==nil ? 94:84))
             let logo=NSImageView(frame:NSRect(x:136,y:center.y-24,width:48,height:48))
             logo.image=tintedMark(selected,v.ink)
             logo.imageScaling = .scaleProportionallyUpOrDown
@@ -394,6 +484,10 @@ extension App {
             v.addSubview(targets)
         } else {
             v.label(busy ? "Reading quota…" : "Quota unavailable",17,top+30,13,.secondaryLabelColor)
+        }
+        if insight != nil {
+            v.expanded=keepOpen
+            addInsight(v,y:top+166)
         }
         var y=top+body
         for name in groups {
@@ -435,7 +529,5 @@ extension App {
         if count != nil { v.sessionLabel=v.field(302,y0,12,.secondaryLabelColor) }
         update(v)
         glass.contentView=v
-        glass.setFrameSize(size)
-        pop.contentSize=size
     }
 }

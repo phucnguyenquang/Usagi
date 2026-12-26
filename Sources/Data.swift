@@ -206,6 +206,7 @@ struct QuotaCache {
     var updated = Date.distantPast
     var retry = Date.distantPast
     var failures = 0
+    var trends=[String:QuotaTrend]()
     var stale: Bool { failures > 0 }
 
     func deadline(interval:TimeInterval)->Date {
@@ -233,6 +234,7 @@ struct QuotaCache {
         } else {
             rows = values
             updated = started
+            sampleTrends()
             failures = 0
         }
     }
