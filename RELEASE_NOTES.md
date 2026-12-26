@@ -1,3 +1,30 @@
+# Usagi 1.5.0 · Build 13
+
+## Amber Glass 4.0
+
+Select **Both Providers** in the provider menu to monitor Codex and Antigravity together. Upgrades keep the existing single-provider selection.
+
+- Tandem places both gauges side by side. Select either gauge to inspect its forecast, pin a model or see more quota windows. Use the back arrow to return.
+- The menu bar follows active work and stays steady when sessions overlap. Dual Ring keeps the five-hour quota outside and the weekly quota inside.
+- Expand **5-hour resets** to see the next known reset for each provider in local time. The comparison shows the difference in remaining quota shares, in percentage points. It pauses when either reading is unavailable or stale.
+- Single-provider Focus keeps the existing Halo layout and forecast. The B2 icon, Orbit, Pulse and synchronized 2.64-second Aurora rotation are unchanged.
+
+Only enabled providers are monitored. Each keeps its own alerts, pins, activity state, cache and retry schedule. Codex still uses session events with a 15-minute fallback. Antigravity refreshes about every five minutes. Comparisons and the timeline use those readings without extra provider requests.
+
+### Install or upgrade
+
+Download **Usagi-1.5.0-macOS-arm64.zip** for Apple silicon and macOS 26 or later. Quit Usagi, unzip the download and move Usagi.app to Applications. When upgrading, replace the app at its current path and open the installed copy once. Your settings carry over.
+
+The app is ad hoc signed without Apple notarization. macOS may block the download. You can also [build from source](https://github.com/phucnguyenquang/Usagi/tree/v1.5.0#build).
+
+SHA-256 `621bf713e2d294e90b7363695d3b3860373e2a3172111c5db260c279bf41bdfa`
+
+### Verification
+
+All 29 offline test groups passed. The arm64 app passed strict signature checks before and after ZIP extraction. Both appearances were checked with sample readings.
+
+In separate 45-second open-popover replays, 1.4.1 averaged 0.22% CPU and 1.5.0 averaged 0.25% with the same single-provider fixture. With both providers working and the timeline open, 1.5.0 averaged 0.28%. The dual-provider run peaked at 53.8 MB in the first sample and ended at 32.6 MB. These short runs include the replay harness and do not measure battery life or long-term memory use.
+
 # Usagi 1.4.1 · Build 12
 
 ## Launch at Login

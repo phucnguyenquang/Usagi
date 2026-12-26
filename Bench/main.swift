@@ -62,6 +62,7 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
     }
     let provider:Provider=index==3 ? .ag:.codex
     ui.selected=provider
+    ui.both=index==4 && ProcessInfo.processInfo.environment["TANDEM"]=="1"
     ui.cache[provider]=QuotaCache(rows:[Limit(group:"",window:"5-hour",remaining:82,reset:nil),Limit(group:"",window:"Weekly",remaining:64,reset:nil)],updated:Date())
     if index==4 {
         let now=Date()
@@ -72,15 +73,27 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
                           started:now.addingTimeInterval(Double(offset)))
         }
         ui.cache[provider]=cache
+        if ui.both {
+            precondition(sqlite3_exec(dbs[0],"UPDATE conversation_summaries SET killed=0",nil,nil,nil)==0)
+            ui.cache[.ag]=QuotaCache(rows:[
+                Limit(group:"Gemini",window:"5-hour",remaining:48,reset:now.addingTimeInterval(2700)),
+                Limit(group:"Gemini",window:"Weekly",remaining:91,reset:now.addingTimeInterval(439200))
+            ],updated:now)
+            ui.activity(.ag).monitor=ActivityMonitor(.ag) { ui.update($0,for:.ag) }
+        }
     }
     if index==2 || index==4 { writeEvent(0,"task_started") }
     var sent=0.0,latency = -1.0,expected = -1
-    ui.monitor=ActivityMonitor(provider) { a in
-        ui.update(a)
+    ui.session.monitor=ActivityMonitor(provider) { a in
+        ui.update(a,for:provider)
         if a.count==expected && sent>0 { latency=(CACurrentMediaTime()-sent)*1000;sent=0 }
     }
     run(CACurrentMediaTime()+2)
     if index==4 { ui.clicked(ui.item.button!);precondition(ui.pop.isShown && ui.active) }
+    if ui.both {
+        precondition(ui.activity(.ag).active && ui.glass.contentView is Tandem)
+        ui.toggleTimeline()
+    }
     sqlCount=0;tools=0;recoveries=0;sqlTime=0;toolTime=0
     var last=sample()
     let start=CACurrentMediaTime()
@@ -103,6 +116,9 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
         let writerMS=Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)-writerStart)/1e6
         run(start+Double(second))
         if index==4 { precondition(ui.pop.isShown && ui.active) }
+        if ui.both {
+            precondition(ui.activity(.ag).active && (ui.glass.contentView as? Tandem)?.expanded==true)
+        }
         let now=CACurrentMediaTime(),r=sample()
         let cpu=Double(r.ri_user_time+r.ri_system_time-last.ri_user_time-last.ri_system_time)*nanosPerTick/1e7/(now-previous)
         let fd=proc_pidinfo(getpid(),PROC_PIDLISTFDS,0,nil,0)/Int32(MemoryLayout<proc_fdinfo>.stride)
@@ -110,7 +126,8 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
         fflush(stdout)
         last=r;previous=now
     }
-    ui.pop.close();ui.monitor=nil
+    ui.pop.close()
+    for p in ui.providers { ui.activity(p).stop() }
 }
 try! pipe.fileHandleForWriting.close()
 if holder.isRunning { holder.waitUntilExit() }

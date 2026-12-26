@@ -160,7 +160,7 @@ for provider in Provider.allCases {
          Limit(group:group,window:"Weekly",remaining:0,reset:nil)]
     }
     ui.cache[provider]=QuotaCache(rows:rows,updated:Date())
-    ui.count=1
+    ui.session.count=1
     ui.layout()
     let canvas=ui.glass.contentView!
     precondition(canvas.frame.width==320)
@@ -174,13 +174,13 @@ for provider in Provider.allCases {
     precondition(first?.rawValue==rows[rows.count-2].key)
     ui.cache[provider]=QuotaCache(rows:[Limit(group:"",window:"Weekly",remaining:50,reset:.distantPast)])
     ui.layout()
-    precondition(ui.remaining==nil)
+    precondition(ui.chosen?.value==nil)
     ui.cache[provider]=QuotaCache(failures:1)
-    ui.count=nil
+    ui.session.count=nil
     ui.layout()
     let labels=ui.glass.contentView!.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
     precondition(labels.contains("Quota unavailable") && labels.contains("Activity unavailable"))
-    ui.prefs.removeObject(forKey:ui.key)
+    ui.prefs.removeObject(forKey:"window."+ui.context.rawValue)
 }
 print("PASS Halo, grouped quota selection, expired and unavailable states")
 
@@ -286,12 +286,12 @@ ui.pending.insert(.codex)
 ui.wake()
 precondition(ui.deadlineTimer?.isValid==true && !ui.busy)
 ui.sleepNow()
-precondition(ui.deadlineTimer==nil && ui.monitor==nil)
+precondition(ui.deadlineTimer==nil && ui.session.monitor==nil)
 ui.wake()
 ui.selected = .codex
 ui.pending.remove(.codex)
-ui.monitor=nil
-ui.count=1
+ui.activity(.ag).stop()
+ui.session.count=1
 for _ in 0..<10 {
     ui.layout()
     let old=ui.glass.contentView!
@@ -352,7 +352,7 @@ print("PASS descriptor teardown and offline provider CLI success and failure")
 ui.asleep=false
 ui.selected = .codex
 ui.style = .flow
-ui.count=1
+ui.session.count=1
 func showQuota(_ n:Int,_ secondary:Int) {
     ui.cache[.codex]=QuotaCache(rows:[
         Limit(group:"",window:"5-hour",remaining:n,reset:nil),
@@ -368,9 +368,9 @@ let arcs=panel.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }
 precondition(arcs.count==4)
 let outerFill=arcs[1],innerFill=arcs[3]
 precondition(outerFill.strokeEnd==1 && innerFill.strokeEnd==0.5)
-ui.count=3
+ui.session.count=3
 showQuota(0,14)
-precondition(ui.glass.contentView===panel && ui.remaining==0)
+precondition(ui.glass.contentView===panel && ui.chosen?.value==0)
 precondition(panel.sessionLabel?.stringValue=="3 active sessions")
 precondition(abs(innerFill.strokeEnd-0.14)<0.001 && outerFill.strokeEnd==0)
 precondition(panel.subviews.compactMap { ($0 as? NSButton)?.toolTip }.contains { $0.contains("14%") })
@@ -426,10 +426,10 @@ ui.cache[.codex]=QuotaCache(rows:[week,five],updated:Date())
 ui.prefs.set(true,forKey:ui.smartKey)
 ui.redraw()
 precondition(ui.chosen==week && ui.item.button?.toolTip?.contains("82%")==true)
-ui.pin(five.key)
+ui.pin(five.key,for:.codex)
 precondition(!ui.smart && ui.chosen==five)
 ui.prefs.removeObject(forKey:ui.smartKey)
-ui.prefs.removeObject(forKey:ui.key)
+ui.prefs.removeObject(forKey:"window."+ui.context.rawValue)
 for theme in PanelTheme.allCases {
     ui.prefs.set(theme.rawValue,forKey:"theme")
     ui.layout()
@@ -458,10 +458,10 @@ ui.layout()
 precondition(ui.glass.contentView===oneWindow && oneWindow.spinner==nil)
 // Registration is opt-in. No global key is claimed by tests.
 precondition(ui.shortcut==nil)
-ui.count=0
-ui.update(Activity(count:0,end:.finished))
+ui.session.count=0
+ui.update(Activity(count:0,end:.finished),for:ui.selected)
 precondition(ui.outcome == .finished)
-ui.update(Activity(count:1))
+ui.update(Activity(count:1),for:ui.selected)
 precondition(ui.outcome==nil && ui.active)
 ui.sleepNow()
 print("PASS absent outer ring, stable refresh controls and rapid activity reversal")
@@ -470,12 +470,12 @@ let minute=Date(timeIntervalSince1970:floor(Date().timeIntervalSince1970/60)*60-
 let refreshed=minute.addingTimeInterval(25)
 let steady=App()
 steady.selected = .codex
-steady.count=1
+steady.session.count=1
 steady.cache[.codex]=QuotaCache(rows:[five,week],updated:minute)
-steady.update(Activity(count:1,limits:[five,week],timestamp:refreshed))
+steady.update(Activity(count:1,limits:[five,week],timestamp:refreshed),for:steady.selected)
 precondition(steady.cache[.codex]?.updated==refreshed)
 precondition(steady.deadlineTimer?.fireDate==refreshed.addingTimeInterval(900))
-steady.update(Activity(count:1,limits:[week],timestamp:minute))
+steady.update(Activity(count:1,limits:[week],timestamp:minute),for:steady.selected)
 precondition(steady.limits==[five,week])
 steady.sleepNow()
 precondition(steady.deadlineTimer==nil)
@@ -493,29 +493,30 @@ for outer:Int? in [nil,0,1,82,100] {
 precondition(lowerQuota(0,than:5) && !lowerQuota(64,than:64))
 precondition(!lowerQuota(nil,than:12) && !lowerQuota(82,than:nil))
 ui.asleep=false
-ui.count=0
-ui.outcome=nil
+ui.session.count=0
+ui.session.outcome=nil
 ui.selected = .codex
 ui.style = .flow
 ui.barLayout = .dual
 ui.cache[.codex]=QuotaCache(rows:[five,week],updated:Date())
 ui.drawItem()
 let staticIcon=ui.item.button!.image!
-ui.update(Activity(count:1))
+ui.update(Activity(count:1),for:ui.selected)
 precondition(ui.item.button?.image === staticIcon)
-ui.update(interrupted)
-precondition(ui.outcome == .interrupted && ui.completion?.isValid==true)
-ui.update(Activity(count:1))
-precondition(ui.outcome==nil && ui.completion?.isValid != true)
+ui.update(interrupted,for:ui.selected)
+precondition(ui.outcome == .interrupted && ui.session.completion?.isValid==true)
+ui.update(Activity(count:1),for:ui.selected)
+precondition(ui.outcome==nil && ui.session.completion?.isValid != true)
 ui.selected = .ag
-ui.update(Activity(count:0))
+ui.update(Activity(count:1),for:.ag)
+ui.update(Activity(count:0),for:ui.selected)
 precondition(ui.outcome == .stopped)
-ui.completion?.fire()
+ui.session.completion?.fire()
 precondition(ui.outcome==nil)
 print("PASS compact dual widths, bitmap reuse, interruption and Antigravity stop")
 
 ui.selected = .codex
-ui.count=2
+ui.session.count=2
 let sampleReset=Date().addingTimeInterval(9250)
 let soon=quotaRow("","5-hour",82,sampleReset)
 let later=quotaRow("","Weekly",64,sampleReset.addingTimeInterval(270000))
@@ -621,13 +622,13 @@ demo.selected = .codex
 demo.pop.contentViewController=NSViewController()
 demo.pop.contentViewController?.view=demo.glass
 demo.cache[.codex]=history
-demo.update(Activity(count:2))
-precondition(demo.workingSince != nil)
-demo.workingSince=Date().addingTimeInterval(-1080)
-let startTime=demo.workingSince
-demo.update(Activity(count:1))
-precondition(demo.workingSince==startTime)
-demo.update(Activity(count:2))
+demo.update(Activity(count:2),for:demo.selected)
+precondition(demo.session.workingSince != nil)
+demo.session.workingSince=Date().addingTimeInterval(-1080)
+let startTime=demo.session.workingSince
+demo.update(Activity(count:1),for:demo.selected)
+precondition(demo.session.workingSince==startTime)
+demo.update(Activity(count:2),for:demo.selected)
 for theme in [PanelTheme.light,.dark] {
     demo.prefs.set(theme.rawValue,forKey:"theme")
     demo.layout()
@@ -656,8 +657,8 @@ for theme in [PanelTheme.light,.dark] {
     precondition(demo.glass.contentView==nil)
 }
 demo.prefs.removeObject(forKey:"theme")
-demo.update(Activity(count:0))
-precondition(demo.workingSince==nil)
+demo.update(Activity(count:0),for:demo.selected)
+precondition(demo.session.workingSince==nil)
 demo.sleepNow()
 print("PASS forecast disclosure, activity duration, accessibility, both themes and Aurora layer continuity")
 
@@ -730,3 +731,153 @@ precondition(!LoginState.missingTarget(NSError(domain:NSCocoaErrorDomain,code:NS
 precondition(!LoginState.missingTarget(NSError(domain:"Unrelated",code:Int(ENOENT))))
 precondition(LoginState(status:.requiresApproval,current:false,broken:true) == .approval)
 print("PASS login repair distinguishes missing files from temporary and permission errors")
+
+// Both Providers uses the same offline home and CLI fixtures as single mode.
+let duo=App()
+duo.both=true
+duo.selected = .codex
+duo.style = .flow
+duo.barLayout = .dual
+duo.pop.contentViewController=NSViewController()
+duo.pop.contentViewController?.view=duo.glass
+let duoTime=Date()
+let codexRows=[quotaRow("","5-hour",82,duoTime.addingTimeInterval(9000)),
+               quotaRow("","Weekly",64,duoTime.addingTimeInterval(280800))]
+let agRows=[quotaRow("Gemini","5-hour",48,duoTime.addingTimeInterval(2700)),
+            quotaRow("Gemini","Weekly",91,duoTime.addingTimeInterval(439200)),
+            quotaRow("Other","Weekly",0,duoTime.addingTimeInterval(3000))]
+let fixtureKeys=["provider","bothProviders","theme","resetFormat","window.Codex","window.Antigravity","smart.Codex","smart.Antigravity"]
+let oldDefaults=fixtureKeys.map { duo.prefs.object(forKey:$0) }
+for k in fixtureKeys { duo.prefs.removeObject(forKey:k) }
+defer { for (key,old) in zip(fixtureKeys,oldDefaults) { duo.prefs.set(old,forKey:key) } }
+duo.cache[.codex]=QuotaCache(rows:codexRows,updated:duoTime)
+duo.cache[.ag]=QuotaCache(rows:agRows,updated:duoTime)
+duo.update(Activity(count:2),for:.codex)
+let initialImage=duo.item.button!.image!
+duo.update(Activity(count:1),for:.ag)
+precondition(duo.activity(.ag).active && duo.activity(.codex).active)
+precondition(duo.barProvider == .codex && duo.item.button!.image === initialImage)
+precondition(duo.deadlineTimer?.fireDate==duoTime.addingTimeInterval(300))
+let codexPick=NSMenuItem(title:"Weekly",action:nil,keyEquivalent:"")
+codexPick.representedObject=Provider.codex
+duo.update(Activity(count:0,end:.finished),for:.codex)
+precondition(duo.barProvider == .ag && duo.item.button!.image !== initialImage)
+precondition(duo.activity(.codex).outcome == .finished && duo.activity(.ag).outcome==nil)
+duo.pick(codexPick)
+precondition(duo.chosen(for:.codex)==codexRows[1] && duo.chosen(for:.ag)==agRows[0])
+duo.activity(.codex).completion?.fire()
+duo.update(Activity(count:0),for:.ag)
+precondition(duo.activity(.ag).outcome == .stopped && duo.barProvider == .ag)
+duo.update(Activity(count:3),for:.codex)
+precondition(duo.barProvider == .codex && duo.activity(.ag).outcome == .stopped)
+duo.activity(.ag).completion?.fire()
+precondition(duo.item.button!.toolTip!.contains("Antigravity") && duo.item.button!.toolTip!.contains("Codex"))
+print("PASS independent activity, overlapping work, adaptive Dual Ring, pinned menu actions and completions")
+
+duo.pending=[.ag,.codex]
+duo.scheduleDeadline()
+precondition(duo.deadlineTimer?.fireDate==agRows[0].reset)
+duo.received([],for:.ag,started:duoTime)
+precondition(duo.cache[.ag]?.stale==true && duo.cache[.ag]?.rows==agRows && duo.busy)
+precondition(duo.deadlineTimer?.fireDate==duo.cache[.ag]?.retry)
+duo.received([zero],for:.codex,started:duoTime.addingTimeInterval(-1))
+precondition(duo.cache[.codex]?.rows==codexRows && !duo.failed && duo.pending.isEmpty)
+let codexReading=ProviderReading(.codex,cache:duo.cache[.codex],selection:codexRows[1],now:duoTime)
+let staleReading=ProviderReading(.ag,cache:duo.cache[.ag],selection:agRows[0],now:duoTime)
+precondition(staleReading.nextReset==nil && !ProviderReading.comparison([codexReading,staleReading]).contains("leads"))
+duo.cache[.ag]=QuotaCache(rows:agRows,updated:duoTime)
+let agReading=ProviderReading(.ag,cache:duo.cache[.ag],selection:agRows[0],now:duoTime)
+precondition(ProviderReading.comparison([codexReading,agReading]).contains("Codex leads by 34"))
+let missing=ProviderReading(.ag,cache:duo.cache[.ag],selection:agRows.last,now:duoTime)
+precondition(missing.short==nil && missing.week?.value==0 && missing.nextReset==nil)
+let oldReading=ProviderReading(.ag,cache:duo.cache[.ag],selection:agRows.first,now:duoTime.addingTimeInterval(301))
+precondition(oldReading.nextReset==nil && !oldReading.fresh)
+print("PASS per-provider deadlines, backoff, stale results, grouped comparisons, missing and zero quotas")
+
+duo.update(Activity(count:1),for:.ag)
+for theme in [PanelTheme.light,.dark] {
+    duo.prefs.set(theme.rawValue,forKey:"theme")
+    duo.layout()
+    let panel=duo.glass.contentView as! Tandem
+    precondition(panel.dark==(theme == .dark))
+    let layerList=panel.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }
+    precondition(layerList.count==8)
+    for (index,value) in [82,64,48,91].enumerated() {
+        precondition(abs(layerList[index*2+1].strokeEnd-CGFloat(value)/100)<0.001)
+    }
+    let trails=panel.subviews.compactMap { ($0 as? MotionView)?.layer?.sublayers?.first }
+    precondition(trails.count==2)
+    if duo.canAnimate {
+        let rotations=trails.compactMap { $0.animation(forKey:"activity") }
+        precondition(rotations.count==2 && rotations.allSatisfy { $0.duration==2.64 })
+        precondition(abs((rotations[0].beginTime-rotations[1].beginTime).remainder(dividingBy:2.64))<0.0001)
+    }
+    for format in ResetFormat.allCases {
+        duo.prefs.set(format.rawValue,forKey:"resetFormat")
+        duo.toggleTimeline()
+        let plot=panel.subviews.compactMap { $0 as? ResetTimeline }.first!
+        precondition(plot.markers.map(\.provider)==[.ag,.codex] && plot.hours==3)
+        precondition(plot.accessibilityLabel()!.contains("Antigravity") && panel.frame.height==510)
+        let rep=plot.bitmapImageRepForCachingDisplay(in:plot.bounds)!
+        plot.cacheDisplay(in:plot.bounds,to:rep)
+        precondition(panel.subviews.allSatisfy { panel.bounds.contains($0.frame) })
+        duo.toggleTimeline()
+        precondition(panel.frame.height==406 && plot.superview==nil)
+        precondition(duo.glass.contentView===panel && trails.allSatisfy { $0.superlayer != nil })
+    }
+    let detail=panel.subviews.compactMap { $0 as? NSButton }.first { $0.identifier?.rawValue=="Antigravity" }!
+    precondition(detail.accessibilityLabel()?.contains("Gemini")==true)
+    detail.performClick(nil)
+    precondition(duo.inspecting && duo.selected == .ag && duo.barProvider == .codex && duo.both)
+    precondition(!(duo.glass.contentView is Tandem) && duo.pair.outer==agRows[0])
+    duo.chooseBoth()
+    duo.layout()
+    precondition(duo.glass.contentView is Tandem)
+    duo.popoverDidClose(Notification(name:NSPopover.didCloseNotification))
+}
+print("PASS Tandem, Timeline, Halo drill-down, both appearances, Aurora sync and retained layers")
+
+duo.configure(.codex,both:true)
+let retainedMonitor=duo.activity(.codex).monitor!
+weak var disabledMonitor=duo.activity(.ag).monitor
+precondition(disabledMonitor != nil)
+duo.configure(.codex,both:false)
+precondition(duo.session.monitor===retainedMonitor && disabledMonitor==nil)
+duo.update(Activity(count:99),for:.ag)
+precondition(duo.activity(.ag).count==nil && !duo.item.button!.toolTip!.contains("Antigravity"))
+duo.configure(.codex,both:true)
+duo.sleepNow()
+precondition(duo.deadlineTimer==nil && duo.providers.allSatisfy { duo.activity($0).monitor==nil })
+duo.wake()
+precondition(duo.providers.allSatisfy { duo.activity($0).monitor != nil })
+let firstMonitor=duo.session.monitor
+duo.wake()
+precondition(duo.session.monitor===firstMonitor && duo.deadlineTimer?.isValid==true)
+duo.sleepNow()
+print("PASS monitoring mode transitions, disabled callbacks and idempotent sleep/wake")
+
+let concurrent=App()
+concurrent.both=true
+concurrent.selected = .codex
+concurrent.manualRefresh()
+concurrent.manualRefresh()
+precondition(concurrent.pending==Set(Provider.allCases))
+let refreshTimeout=Date().addingTimeInterval(5)
+while !concurrent.pending.isEmpty && Date()<refreshTimeout { pump(0.02) }
+precondition(concurrent.pending.isEmpty)
+precondition(concurrent.cache[.codex]?.rows.first?.remaining==88)
+precondition(concurrent.cache[.ag]?.rows.first?.remaining==92)
+concurrent.sleepNow()
+
+let common=duoTime.addingTimeInterval(4*3600)
+let same=quotaRow("","5-hour",0,common)
+let bothZero=Provider.allCases.map {
+    ProviderReading($0,cache:QuotaCache(rows:[same],updated:duoTime),selection:same,now:duoTime)
+}
+let timeline=ResetTimeline(frame:NSRect(x:0,y:0,width:302,height:96))
+timeline.update(bothZero,at:duoTime)
+precondition(timeline.markers.count==2 && timeline.markers.allSatisfy { $0.date==common })
+precondition(ProviderReading.comparison(bothZero).contains("Equal"))
+timeline.update([missing,staleReading],at:duoTime)
+precondition(timeline.markers.isEmpty)
+print("PASS concurrent offline quota refresh, duplicate request suppression and coincident resets")

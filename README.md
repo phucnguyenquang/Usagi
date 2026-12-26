@@ -2,17 +2,28 @@
 
 # Usagi
 
-See how much Codex or Antigravity quota remains and whether a session is working, right in the macOS menu bar.
+Monitor Codex and Antigravity together or individually in the macOS menu bar. See how many sessions are working, how much quota remains and when it resets.
 
-[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.4.1 from source](#build) · [Release notes](RELEASE_NOTES.md)
+[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.5.0 from source](#build) · [Release notes](RELEASE_NOTES.md)
 
-## Amber Glass 3.0
+## Amber Glass 4.0
+
+<img src="docs/images/tandem-light.png" width="336" alt="Tandem showing Codex working with 82% of its five-hour quota left, alongside idle Antigravity with 48% left"> <img src="docs/images/tandem-dark.png" width="336" alt="Dark Tandem with Antigravity working and both providers’ five-hour reset times on the expanded timeline">
+
+Open the provider menu and choose **Both Providers** to enable Tandem. Your existing single-provider choice stays in place until you switch. The previews use sample readings and solid backdrops. On your desktop, native glass picks up the background.
+
+- **Tandem** keeps Codex on the left and Antigravity on the right. Click a gauge for its model groups, pins and forecast. Use the back arrow to return. Both monitors keep running while you inspect one provider.
+- **Adaptive Dual Ring** follows the working provider. If both are busy, the current provider keeps the menu bar until its work stops. When both are idle the last one stays visible. The other menu bar layouts follow the same rule. Inspecting a gauge leaves the menu bar alone.
+- **5-hour resets** expands a shared timeline of confirmed upcoming resets. Separate rows keep simultaneous resets readable. The comparison uses the percentage of each selected model group’s five-hour allowance left. In this example, Codex has 82% left and Antigravity has 48%, a difference of 34 percentage points. The two services may allow very different numbers of requests.
+- **Refresh** checks both providers in Tandem and only the open provider in detail view. A failed refresh keeps unexpired readings marked as cached. Comparisons require two fresh readings. The timeline omits unknown or stale reset times.
+
+### Focus and Dual Ring
 
 <img src="docs/images/halo.png" width="800" alt="Halo in light mode with 82% remaining and a 62% forecast, alongside the expanded graph and daily budget in dark mode">
 
 **Dual Ring** fits two ordinary readings in 70 points. It expands when a reading reaches 100%. The outer ring and first number show the five-hour percentage remaining. The inner ring and second number show the weekly percentage for the same model group. In the example, `82 · 64` means 82% and 64% remaining. The lower available percentage appears in bold when both values are present and differ. A dashed ring and a dash in the menu bar mean a reading is unavailable. A solid red ring means zero.
 
-Click the indicator to open **Halo**. The five-hour percentage sits to the left of the gauge and the weekly percentage to the right. Hover over either ring to see its local reset day and time. Use the provider name in the header to switch between Codex and Antigravity. Hover over the menu bar for individual limits, reset times, the session count and the last update. The previews use sample data and illustrated backgrounds. The native glass picks up your desktop.
+Choose **Codex** or **Antigravity** for single-provider Focus mode. Click the indicator to open **Halo**. The five-hour percentage sits to the left of the gauge and the weekly percentage to the right. Hover over either ring to see its local reset day and time. Use the provider name in the header to switch between Codex and Antigravity. Hover over the menu bar for individual limits, reset times, the session count and the last update.
 
 ### Read the forecast
 
@@ -22,7 +33,7 @@ For example, a fall from 90% to 82% in an hour uses eight percentage points. Wit
 
 - **Learning your pace** appears until Usagi has at least three samples spanning 15 minutes with a drop of at least two percentage points. A known reset time is required. A failed refresh pauses estimates.
 - **Weekly budget** divides the remaining weekly percentage by the days left. With 64% left for 3 days and 6 hours, that averages **19.7% of the full weekly allowance per day**. During the final day, Usagi shows what remains until reset.
-- **Working time** starts when Usagi first sees activity. It covers overlapping sessions until the last one stops. Switching providers or waking from sleep starts a new observation.
+- **Working time** starts when Usagi first sees activity. It covers overlapping sessions until the last one stops. Disabling a monitor or putting the Mac to sleep ends its observation. Moving between Tandem and a detail view preserves the observed duration.
 
 Usagi keeps up to one hour of five-hour samples in memory, grouped by provider and model. A new reset, an increase in quota or a gap over 30 minutes restarts the series. Quitting clears it. Forecasts use existing readings and make no extra requests. Usage can change suddenly, so treat the projection as an estimate.
 
@@ -51,7 +62,7 @@ Reduce Motion keeps the activity indicator static. Reduce Transparency or Increa
 
 ## Install
 
-[Download Usagi 1.4.1](https://github.com/phucnguyenquang/Usagi/releases/download/v1.4.1/Usagi-1.4.1-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
+[Download Usagi 1.5.0](https://github.com/phucnguyenquang/Usagi/releases/download/v1.5.0/Usagi-1.5.0-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
 
 1. Quit Usagi if it’s running. Unzip the release.
 2. Move Usagi.app to Applications. For an upgrade, replace the existing copy at the same path. Settings are stored separately.
@@ -59,7 +70,7 @@ Reduce Motion keeps the activity indicator static. Reduce Transparency or Increa
 
 Starting with 1.4.1, Usagi checks both Service Management and the Open at Login list. On launch, it can repair a missing target when the entry matches the saved item ID, app name and installation path. Removing the entry in System Settings leaves it off.
 
-Sign in using your provider’s own CLI. Usagi supports Codex, including the CLI bundled with ChatGPT, and Antigravity versions that support `agy usage --json`. Select one provider at a time.
+Usagi supports Codex, including the CLI bundled with ChatGPT, and Antigravity versions that support `agy usage --json`. Sign in to each CLI you want to monitor.
 
 ## Privacy and troubleshooting
 
@@ -67,7 +78,7 @@ Usagi reads local session events under `~/.codex` and conversation status databa
 
 - **Quota unavailable or cached** — Check the CLI installation and sign-in, then click refresh. Failed requests retain unexpired readings and retry with backoff. Codex follows session updates with a 15-minute fallback. Antigravity refreshes about every five minutes. Some accounts only expose one window.
 - **Activity looks delayed** — Detection depends on local writes. Usagi batches events for 80 ms and checks for missed changes about every 10 seconds while active and 30 seconds while idle. It follows open Codex rollouts and Antigravity SQLite databases and write-ahead logs. Two incomplete native Codex scans can trigger a bounded `lsof` fallback. Antigravity returning to idle indicates work stopped. Success and approval status are unknown.
-- **No alerts or shortcut** — Check macOS notification permissions and Focus, or check for another app using ⌥⌘U. Alerts follow the selected provider and do not schedule extra quota requests.
+- **No alerts or shortcut** — Check macOS notification permissions and Focus, or check for another app using ⌥⌘U. Alerts run independently for each enabled provider and do not schedule extra quota requests.
 - **Login item needs attention** — Check System Settings → General → Login Items & Extensions. Approve Usagi there if prompted. If an older entry points to a deleted build and Usagi cannot verify its identity, remove only that stale entry and enable Launch at Login from the installed app.
 
 ## Build
@@ -82,7 +93,7 @@ open Usagi.app
 
 ## Performance checks
 
-Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=4 ./Bench/run.sh > halo.csv` for the 45-second open Halo check with simulated quota history in the [1.4.0 release notes](https://github.com/phucnguyenquang/Usagi/releases/tag/v1.4.0). The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
+Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=4 ./Bench/run.sh > halo.csv` for the 45-second open Halo check with simulated quota history in the [1.4.0 release notes](https://github.com/phucnguyenquang/Usagi/releases/tag/v1.4.0). Use `TANDEM=1 ONLY=4 ./Bench/run.sh > tandem.csv` for a 45-second replay with both providers working and the timeline expanded. The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
 
 ## Credits
 

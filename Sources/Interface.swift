@@ -15,7 +15,7 @@ func pill(_ rect:NSRect,_ color:NSColor) {
 }
 struct PopoverState:Equatable {
     let provider:Provider,pair:[String],keys:[String],active:Bool,known:Bool, dark:Bool, format:ResetFormat
-    let hasInsight:Bool
+    let inspecting:Bool,hasInsight:Bool
     let outcome:ActivityEnd?,busy:Bool,failed:Bool,moving:Bool,style:ActivityStyle,opaque:Bool
 }
 func lowerQuota(_ value:Int?,than other:Int?)->Bool {
@@ -100,7 +100,7 @@ final class GlassButton:NSButton {
     override func mouseExited(with event:NSEvent) { setHover(false) }
 }
 
-final class Canvas:NSView {
+class Canvas:NSView {
     // Bind values to the current layout. Closures capture controls, never the canvas.
     var readings=[Int:(Limit,Bool)->Void]()
     var expanded=false
@@ -113,7 +113,7 @@ final class Canvas:NSView {
         guard let refresh,refresh.isHidden != busy else { return }
         refresh.isHidden=busy
         if busy {
-            let progress=NSProgressIndicator(frame:NSRect(x:249,y:17,width:16,height:16))
+            let progress=NSProgressIndicator(frame:NSRect(x:refresh.frame.midX-8,y:17,width:16,height:16))
             progress.style = .spinning
             progress.controlSize = .small
             addSubview(progress)
@@ -188,7 +188,7 @@ final class Canvas:NSView {
 }
 
 
-private func updateText(_ field:NSTextField,_ text:String,right:CGFloat?=nil,width:CGFloat=280) {
+func updateText(_ field:NSTextField,_ text:String,right:CGFloat?=nil,width:CGFloat=280) {
     guard field.stringValue != text else { return }
     field.stringValue=text
     field.sizeToFit()
@@ -204,7 +204,7 @@ final class QuotaRing {
     private let track=CAShapeLayer()
     private let base:NSColor
     private var last:Int?
-    init(_ canvas:Canvas,center:CGPoint,radius:CGFloat,tint:NSColor) {
+    init(_ canvas:Canvas,center:CGPoint,radius:CGFloat,tint:NSColor,width:CGFloat=7.5) {
         base=canvas.ink.withAlphaComponent(0.15)
         let path=CGMutablePath()
         path.addArc(center:center,radius:radius,startAngle: -.pi/2,endAngle:1.5 * .pi,clockwise:false)
@@ -212,7 +212,7 @@ final class QuotaRing {
             layer.path=path
             layer.fillColor=nil
             layer.lineCap = .round
-            layer.lineWidth=7.5
+            layer.lineWidth=width
             canvas.layer?.addSublayer(layer)
         }
         track.strokeColor=base.cgColor
@@ -243,25 +243,48 @@ final class QuotaRing {
 
 extension App {
     @objc func chooseRow(_ sender:NSButton) {
-        if let name=sender.identifier?.rawValue { pin(name) }
+        if let name=sender.identifier?.rawValue { pin(name,for:selected) }
     }
 
-    private func header(_ v:Canvas) {
-        let icon=NSImageView(frame:NSRect(x:14,y:10,width:30,height:30))
-        icon.image=NSApp.applicationIconImage
-        v.addSubview(icon)
-        let width:CGFloat=selected == .codex ? 74:117
-        let picker=v.button(NSRect(x:44,y:8,width:width,height:34),selected.rawValue,
+    func prepare(_ v:Canvas,dark:Bool,opaque:Bool) {
+        glass.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
+        pop.appearance=glass.appearance
+        glass.style=opaque ? .regular:.clear
+        v.dark=dark
+        v.wantsLayer=true
+        v.layer?.cornerRadius=24
+        v.layer?.cornerCurve = .continuous
+        v.layer?.backgroundColor=NSColor(white:dark ? 0.11:0.99,alpha:opaque ? 1:(dark ? 0.55:0.66)).cgColor
+        v.layer?.borderWidth=0.5
+        v.layer?.borderColor=NSColor.white.withAlphaComponent(dark ? 0.26:0.85).cgColor
+        let right=v.bounds.width
+        if both && inspecting {
+            _=v.button(NSRect(x:10,y:9,width:32,height:32),"",NSImage(systemSymbolName:"chevron.left",accessibilityDescription:nil),self,#selector(chooseBoth),"Back to both providers")
+        } else {
+            let icon=NSImageView(frame:NSRect(x:14,y:10,width:30,height:30))
+            icon.image=NSApp.applicationIconImage
+            v.addSubview(icon)
+        }
+        let title=overview ? "Providers":selected.rawValue
+        let width:CGFloat=overview ? 105:selected == .codex ? 74:117
+        let picker=v.button(NSRect(x:44,y:8,width:width,height:34),title,
             NSImage(systemSymbolName:"chevron.down",accessibilityDescription:nil),
-            self,#selector(providerMenu(_:)),"Switch provider · "+selected.rawValue)
+            self,#selector(providerMenu(_:)),"Switch monitoring mode · "+title)
         picker.font = .systemFont(ofSize:16,weight:.semibold)
         picker.imagePosition = .imageTrailing
         picker.symbolConfiguration = .init(pointSize:10,weight:.semibold)
-        picker.attributedTitle=NSAttributedString(string:selected.rawValue+" ",attributes:[.font:picker.font!,.foregroundColor:v.ink])
-        v.stamp=v.field(52+width,26,11.5,.secondaryLabelColor)
-        v.refresh=v.button(NSRect(x:242,y:10,width:30,height:30),"",NSImage(systemSymbolName:"arrow.clockwise",accessibilityDescription:nil),self,#selector(manualRefresh),"Refresh quota")
-        _=v.button(NSRect(x:276,y:10,width:30,height:30),"",NSImage(systemSymbolName:"gearshape",accessibilityDescription:nil),self,#selector(settings(_:)),"Settings")
-        v.shape(NSRect(x:17,y:49,width:286,height:0.6),v.ink.withAlphaComponent(0.16),0)
+        picker.attributedTitle=NSAttributedString(string:title+" ",attributes:[.font:picker.font!,.foregroundColor:v.ink])
+        if !overview { v.stamp=v.field(52+width,26,11.5,.secondaryLabelColor) }
+        v.refresh=v.button(NSRect(x:right-78,y:10,width:30,height:30),"",NSImage(systemSymbolName:"arrow.clockwise",accessibilityDescription:nil),self,#selector(manualRefresh),overview ? "Refresh both providers":"Refresh quota")
+        _=v.button(NSRect(x:right-44,y:10,width:30,height:30),"",NSImage(systemSymbolName:"gearshape",accessibilityDescription:nil),self,#selector(settings(_:)),"Settings")
+        v.shape(NSRect(x:17,y:49,width:right-34,height:0.6),v.ink.withAlphaComponent(0.16),0)
+    }
+
+    func fit(_ v:Canvas) {
+        if pop.contentSize != v.frame.size {
+            glass.setFrameSize(v.frame.size)
+            pop.contentSize=v.frame.size
+        }
     }
 
     private func halo(_ index:Int,canvas v:Canvas,x:CGFloat,y:CGFloat,ring:QuotaRing)->GlassButton {
@@ -400,14 +423,15 @@ extension App {
     func layout() {
         let dark=theme == .dark || (theme == .automatic && NSApp.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua)
         let opaque=NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        if overview { tandem(dark:dark,opaque:opaque);return }
         let windows=pair
-        let insight=cache[selected]?.insight(windows,at:Date(),interval:interval)
+        let insight=cache[selected]?.insight(windows,at:Date(),interval:selected.refreshInterval)
         let state=PopoverState(provider:selected,pair:windows.rows.map(\.key),keys:limits.map(\.key),
-            active:active,known:count != nil,dark:dark,format:resetFormat,hasInsight:insight != nil,outcome:outcome,busy:busy && limits.isEmpty,failed:failed,moving:moving,style:style,opaque:opaque)
+            active:active,known:count != nil,dark:dark,format:resetFormat,inspecting:inspecting,hasInsight:insight != nil,outcome:outcome,busy:busy && limits.isEmpty,failed:failed,moving:moving,style:style,opaque:opaque)
         func update(_ v:Canvas) {
             v.refreshing(busy)
             if let stamp=v.stamp {
-                let title=freshness
+                let title=freshness(selected)
                 let compact=selected == .ag && !failed
                 updateText(stamp,compact ? title.replacingOccurrences(of:"Updated ",with:""):title,width:238-stamp.frame.minX)
                 if compact && stamp.toolTip != title { stamp.toolTip=title }
@@ -415,15 +439,12 @@ extension App {
             let outer=windows.outer?.value,inner=windows.inner?.value
             let emphasis=lowerQuota(outer,than:inner) ? windows.outer?.key:
                 lowerQuota(inner,than:outer) ? windows.inner?.key:nil
-            v.update(limits,count:count,emphasis:emphasis,workingSince:workingSince)
+            v.update(limits,count:count,emphasis:emphasis,workingSince:session.workingSince)
             if let insight {
                 if !insight.expandable { v.expanded=false }
                 v.showInsight?(insight,v.expanded)
             }
-            if pop.contentSize != v.frame.size {
-                glass.setFrameSize(v.frame.size)
-                pop.contentSize=v.frame.size
-            }
+            fit(v)
         }
         if rendered==state,let canvas=glass.contentView as? Canvas {
             update(canvas)
@@ -432,9 +453,6 @@ extension App {
         let keepOpen=rendered?.provider==selected && rendered?.pair==state.pair &&
             (glass.contentView as? Canvas)?.expanded==true
         rendered=state
-        glass.appearance=NSAppearance(named:dark ? .darkAqua:.aqua)
-        pop.appearance=glass.appearance
-        glass.style=opaque ? .regular:.clear
         let group=windows.rows.first?.group ?? ""
         let extras=limits.indices.filter { !state.pair.contains(limits[$0].key) }
         var groups=[String]()
@@ -445,14 +463,7 @@ extension App {
         let height=top+body+CGFloat(extras.count*45+groups.filter{ !$0.isEmpty }.count*28)+(failed ? 24:0)+45
         let size=NSSize(width:320,height:height)
         let v=Canvas(frame:NSRect(origin:.zero,size:size))
-        v.dark=dark
-        v.wantsLayer=true
-        v.layer?.cornerRadius=24
-        v.layer?.cornerCurve = .continuous
-        v.layer?.backgroundColor=NSColor(white:dark ? 0.11:0.99,alpha:opaque ? 1:(dark ? 0.55:0.66)).cgColor
-        v.layer?.borderWidth=0.5
-        v.layer?.borderColor=NSColor.white.withAlphaComponent(dark ? 0.26:0.85).cgColor
-        header(v)
+        prepare(v,dark:dark,opaque:opaque)
         let divider=v.ink.withAlphaComponent(0.16)
         if !group.isEmpty { v.label(group,17,68,13,.labelColor,.semibold) }
         if hasQuota {

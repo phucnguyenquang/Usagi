@@ -149,13 +149,14 @@ extension App {
         else if !enableShortcut() { explain("Couldn’t register ⌥⌘U. Check for a conflicting shortcut.") }
         prefs.set(shortcut != nil,forKey:"shortcut")
     }
-    @objc func toggleSmart() {
-        prefs.set(!smart,forKey:smartKey)
+    @objc func toggleSmart(_ sender:NSMenuItem) {
+        guard let provider=sender.representedObject as? Provider else { return }
+        prefs.set(sender.state != .on,forKey:"smart."+provider.rawValue)
         redraw()
     }
-    func pin(_ name:String) {
-        prefs.set(false,forKey:smartKey)
-        prefs.set(name,forKey:key)
+    func pin(_ name:String,for provider:Provider) {
+        prefs.set(false,forKey:"smart."+provider.rawValue)
+        prefs.set(name,forKey:"window."+provider.rawValue)
         redraw()
     }
     @objc func setTheme(_ sender:NSMenuItem) {
