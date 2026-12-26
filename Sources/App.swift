@@ -3,7 +3,7 @@ import ServiceManagement
 
 final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     let prefs=UserDefaults.standard
-    var barLayout = BarLayout(rawValue: UserDefaults.standard.string(forKey:"barLayout") ?? "") ?? .numeric
+    var barLayout = BarLayout(rawValue: UserDefaults.standard.string(forKey:"barLayout") ?? "") ?? .dual
     var style = ActivityStyle(rawValue: UserDefaults.standard.string(forKey:"activityStyle") ?? "") ?? .flow
     lazy var item=NSStatusBar.system.statusItem(withLength:barLayout.width(nil))
     let pop=NSPopover()
@@ -18,13 +18,30 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     var failed:Bool { cache[selected]?.stale ?? false }
     var count:Int?
     var active:Bool { (count ?? 0)>0 }
-    var done=false
+    var outcome:ActivityEnd?
     var moving: Bool { active && !asleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var deadlineTimer:Timer?,completion:Timer?
     var rendered:PopoverState?
     var interval:TimeInterval { selected == .ag ? 300:900 }
     var key:String { "window."+selected.rawValue }
-    var chosen:Limit? { limits.first{$0.key==prefs.string(forKey:key)} ?? limits.first }
+    var shortcut:PopoverShortcut?
+    var theme:PanelTheme { PanelTheme(rawValue:prefs.string(forKey:"theme") ?? "") ?? .automatic }
+    var resetFormat:ResetFormat { ResetFormat(rawValue:prefs.string(forKey:"resetFormat") ?? "") ?? .relative }
+    var smartKey:String { "smart."+selected.rawValue }
+    var smart:Bool { prefs.bool(forKey:smartKey) }
+    private var previous=[Provider:String]()
+    var chosen:Limit? {
+        if smart { return constrained(limits,previous:previous[selected]) }
+        let pinned=prefs.string(forKey:key)
+        return limits.first { $0.key==pinned } ?? limits.first
+    }
+    var pair:OrbitPair { OrbitPair(limits,selected:chosen) }
+    var freshness:String {
+        guard let cached=cache[selected],cached.updated != .distantPast else { return "" }
+        let date=cached.updated
+        let stamp=date.formatted(date:Calendar.current.isDateInToday(date) ? .omitted:.abbreviated,time:.shortened)
+        return (failed ? "Cached · ":"Updated ")+stamp
+    }
     var asleep=false
     func applicationDidFinishLaunching(_ notification:Notification) {
         guard let button=item.button else { return }
@@ -33,7 +50,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         button.imagePosition = .imageOnly
         button.addSubview(motion)
         let vc=NSViewController()
-        glass.cornerRadius=22;glass.appearance=NSAppearance(named:.darkAqua)
+        glass.cornerRadius=24
         vc.view=glass
         pop.contentViewController=vc;pop.behavior = .transient;pop.delegate=self;pop.appearance=glass.appearance
         let nc=NSWorkspace.shared.notificationCenter
@@ -46,7 +63,9 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         nc.addObserver(self,selector:#selector(redraw),name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(redraw),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         DistributedNotificationCenter.default().addObserver(self,selector:#selector(redraw),name:NSNotification.Name("AppleInterfaceThemeChangedNotification"),object:nil)
+        if prefs.bool(forKey:"shortcut") && !enableShortcut() { prefs.set(false,forKey:"shortcut") }
         select(selected)
+        NotificationCenter.default.addObserver(self,selector:#selector(redraw),name:.NSSystemTimeZoneDidChange,object:nil)
         NotificationCenter.default.addObserver(self,selector:#selector(clockChanged),name:.NSSystemClockDidChange,object:nil)
     }
     @objc func clockChanged() {
@@ -56,7 +75,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     }
     func scheduleDeadline() {
         let now=Date()
-        let next=cache[selected]?.nextWake(at:now,interval:interval,visible:pop.isShown,busy:busy)
+        let next=cache[selected]?.nextWake(at:now,interval:interval,visible:pop.isShown && resetFormat == .relative,busy:busy)
         if deadlineTimer?.isValid==true,deadlineTimer?.fireDate==next,!asleep { return }
         deadlineTimer?.invalidate()
         deadlineTimer=nil
@@ -87,28 +106,43 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         refreshIfNeeded();redraw()
     }
     func startMonitoring() {
-        count=nil;done=false;completion?.invalidate()
+        count=nil;outcome=nil;completion?.invalidate()
         monitor=ActivityMonitor(selected) { [weak self] in self?.update($0) }
     }
     func update(_ a:Activity) {
-        let finished = a.count==0 && (selected == .ag ? active : a.completed)
-        var change = count != a.count || finished
-        if !a.limits.isEmpty && a.timestamp > (cache[selected]?.updated ?? .distantPast) && a.timestamp.timeIntervalSinceNow > -900 {
-            change = change || limits != a.limits || failed
+        var end:ActivityEnd?
+        if a.count==0 {
+            end=selected == .ag ? (active ? .stopped:nil):a.end
+        }
+        var change = count != a.count || end != nil
+        let prior=cache[selected]?.updated ?? .distantPast
+        if !a.limits.isEmpty && a.timestamp > prior && a.timestamp.timeIntervalSinceNow > -900 {
+            // Identical readings still move the fallback deadline. The freshness
+            // label and tooltip only display the time to the nearest minute.
+            change = change || failed || limits != a.limits ||
+                floor(prior.timeIntervalSince1970/60) != floor(a.timestamp.timeIntervalSince1970/60) ||
+                a.limits.contains(where:{ $0.expired })
             cache[selected,default:QuotaCache()].receive(a.limits,started:a.timestamp)
+            checkQuotaAlerts()
             if !change { scheduleDeadline() }
         }
         guard change else { return }
-        if done && a.count==0 && !finished { redraw();return }
+        if outcome != nil && a.count==0 && end==nil { redraw();return }
         count=a.count
-        done=finished
+        outcome=end
         completion?.invalidate()
-        if finished {
+        if let end {
+            if end != .interrupted && prefs.bool(forKey:Notice.finished.key) {
+                notify([selected == .ag ? "Activity stopped" : "Task completed"],for:selected)
+            }
             completion=Timer.scheduledTimer(withTimeInterval:5,repeats:false){ [weak self] _ in
-                self?.done=false;self?.redraw()
+                self?.outcome=nil;self?.redraw()
             }
         }
         redraw()
+    }
+    private func checkQuotaAlerts() {
+        notify(QuotaAlerts(prefs:prefs).messages(limits,provider:selected),for:selected)
     }
     @objc func manualRefresh() {
         guard !busy && !asleep else { return }
@@ -119,14 +153,29 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
             DispatchQueue.main.async { [self] in
                 pending.remove(p)
                 cache[p,default:QuotaCache()].receive(rows,started:started)
-                if selected==p { redraw() }
+                if selected==p {
+                    if !rows.isEmpty && cache[p]?.updated==started { checkQuotaAlerts() }
+                    redraw()
+                }
             }
         }
     }
     @objc func redraw() {
+        let current=chosen
+        if smart { previous[selected]=current?.key }
         drawItem()
-        let reading = remaining.map { " · \($0)% remaining" } ?? " · Quota unavailable"
-        let tip="Usagi · "+selected.rawValue+" · "+(chosen?.key ?? "")+reading+(failed ? " · Cached · Refresh failed":"")
+        var lines=["Usagi · "+selected.rawValue]
+        if limits.isEmpty { lines.append(busy ? "Reading quota…" : "Quota unavailable") }
+        for row in limits {
+            let mark = row.key==current?.key ? "• " : ""
+            lines.append(mark+row.key+"   "+row.reading+"   "+row.resetText(.day))
+        }
+        if let count { lines.append(count==0 ? (outcome?.rawValue ?? "Idle") : "\(count) active session"+(count==1 ? "":"s")) }
+        else { lines.append("Activity unavailable") }
+        let stamp=freshness
+        if !stamp.isEmpty { lines.append(stamp) }
+        if failed { lines.append("Refresh failed") }
+        let tip=lines.joined(separator:"\n")
         if item.button?.toolTip != tip { item.button?.toolTip=tip }
         let label=tip+(active ? " · Working":"")
         if label != lastLabel { item.button?.setAccessibilityLabel(label);lastLabel=label }
@@ -143,15 +192,21 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     func drawItem() {
         guard let b=item.button else { return }
         let dark=b.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
-        let n = remaining
-        let width = barLayout.width(n)
+        let windows=barLayout == .dual ? pair:nil
+        let n = barLayout == .dual ? windows?.outer?.value : remaining
+        let inner=windows?.inner?.value
+        let width = barLayout.width(n,inner:inner)
         if item.length != width { item.length=width }
-        let key = "\(barLayout)-\(style)-\(selected)-\(n ?? -1)-\(active)-\(done)-\(dark)-\(moving)"
-        guard key != imageKey else { return }
-        imageKey=key
-        b.image = statusImage(selected,n,active,done,dark,barLayout,style)
-        motion.frame=NSRect(x:(b.bounds.width-width)/2,y:(b.bounds.height-22)/2,width:width,height:22)
-        motion.autoresizingMask=[.minXMargin,.maxXMargin,.minYMargin,.maxYMargin]
+        // Aurora moves independently of the bitmap. Pausing motion or
+        // starting a task with unchanged readings needs only a layer update.
+        let hasBadge=active && style != .flow
+        let key = "\(inner ?? -1)-\(barLayout)-\(style)-\(selected)-\(n ?? -1)-\(hasBadge)-\(outcome?.rawValue ?? "")-\(dark)"
+        if key != imageKey {
+            imageKey=key
+            b.image = statusImage(selected,n,active,outcome,dark,barLayout,style,inner:inner)
+            motion.frame=NSRect(x:(b.bounds.width-width)/2,y:(b.bounds.height-22)/2,width:width,height:22)
+            motion.autoresizingMask=[.minXMargin,.maxXMargin,.minYMargin,.maxYMargin]
+        }
         motion.update(active:active, moving:moving, style:style, layout:barLayout, dark:dark)
     }
     @objc func clicked(_ sender:NSStatusBarButton) {
@@ -159,12 +214,28 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control)==true {
             settings(sender);return
         }
+        showPopover(sender)
+    }
+    func showPopover(_ sender:NSStatusBarButton) {
         refreshIfNeeded();layout()
         pop.show(relativeTo:sender.bounds,of:sender,preferredEdge:.minY)
         scheduleDeadline()
     }
-    @objc func choose(_ sender:AnyObject) { select(Provider.allCases[sender.tag]) }
-    @objc func pick(_ sender:NSMenuItem) { prefs.set(sender.title,forKey:key);redraw() }
+    @objc func providerMenu(_ sender:NSButton) {
+        let menu=NSMenu()
+        for (index,provider) in Provider.allCases.enumerated() {
+            let option=menu.addItem(withTitle:provider.rawValue,action:#selector(choose(_:)),keyEquivalent:"")
+            option.tag=index
+            option.target=self
+            option.state=provider==selected ? .on:.off
+        }
+        menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.isFlipped ? sender.bounds.maxY:0),in:sender)
+    }
+    @objc func choose(_ sender:AnyObject) {
+        let provider=Provider.allCases[sender.tag]
+        if selected != provider { select(provider) }
+    }
+    @objc func pick(_ sender:NSMenuItem) { pin(sender.title) }
     @objc func changeLayout(_ sender:NSMenuItem) {
         guard let choice=BarLayout(rawValue:sender.title) else { return }
         barLayout=choice
@@ -184,6 +255,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
             m.target=self;m.state=checked ? .on:.off;return m
         }
         for (i,p) in Provider.allCases.enumerated() { add(p.rawValue,#selector(choose(_:)),selected==p).tag=i }
+        _=add("Automatically Select Lowest Quota",#selector(toggleSmart),smart)
         if limits.count>1 {
             menu.addItem(.separator());menu.addItem(.sectionHeader(title:"Menu bar quota"))
             for r in limits { _=add(r.key,#selector(pick(_:)),chosen?.key==r.key) }
@@ -201,6 +273,16 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         choices("Menu Bar Layout", BarLayout.allCases.map(\.rawValue), barLayout.rawValue, #selector(changeLayout(_:)))
         choices("Activity Style", ActivityStyle.allCases.map(\.rawValue), style.rawValue, #selector(changeStyle(_:)))
         menu.addItem(.separator())
+        choices("Appearance",PanelTheme.allCases.map(\.rawValue),theme.rawValue,#selector(setTheme(_:)))
+        choices("Reset Display",ResetFormat.allCases.map(\.rawValue),resetFormat.rawValue,#selector(setResetFormat(_:)))
+        let notices=NSMenu(title:"Notifications")
+        for n in Notice.allCases {
+            let m=notices.addItem(withTitle:n.rawValue,action:#selector(toggleNotice(_:)),keyEquivalent:"")
+            m.target=self
+            m.state=prefs.bool(forKey:n.key) ? .on:.off
+        }
+        menu.addItem(withTitle:"Notifications",action:nil,keyEquivalent:"").submenu=notices
+        _=add("Toggle Usagi with ⌥⌘U",#selector(toggleShortcut),shortcut != nil)
         _=add("Launch at Login",#selector(login),SMAppService.mainApp.status == .enabled)
         _=add("Quit Usagi",#selector(quit))
         menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.isFlipped ? sender.bounds.maxY:0),in:sender)

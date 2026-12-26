@@ -1,3 +1,77 @@
+# Usagi 1.3.1 · Build 9
+
+For Apple silicon Macs running macOS 26 or later. This release includes the features from the unpublished 1.3.0 build.
+
+## Upgrading from 1.2.2
+
+Quit Usagi, unzip **Usagi-1.3.1-macOS-arm64.zip** and replace the app in its current location. Your saved layout carries forward. Right-click the menu bar icon and choose **Menu Bar Layout → Dual Ring** to see both quota windows.
+
+Usagi is ad hoc signed and has no Apple notarization. macOS may block the download. You can also [build from source](https://github.com/phucnguyenquang/Usagi/tree/v1.3.1#build).
+
+The ZIP’s SHA-256 checksum is `f5f79c40f483bb2f36d880e645248a957df71ae3fa03e35ffb148ce1c65aedbc`.
+
+## Amber Glass 2.1
+
+- **Halo** centers the two quota rings between their percentages. Click the provider name in the header to switch providers. Hover over a ring to see the reset day and time. Click the ring or its percentage to pin that window.
+- **Dual Ring** now uses 70 points for two ordinary readings, down from 83. Each 100% value adds eight points. When both readings are known, the lower one gets stronger emphasis. Missing and expired values remain distinct from zero.
+- **Activity** distinguishes a completed Codex task, an explicit interruption and Antigravity returning to idle. Only a confirmed completion gets a checkmark. The status lasts five seconds.
+- **Aurora** keeps the synchronized 2.64-second rotation, glow and system frame rate. Starting or pausing Aurora can reuse the status image. Existing layout choices, provider pins, appearance settings, alerts and shortcuts carry forward.
+- **Personalization** adds light, dark and automatic appearances, three reset formats and optional selection of the lowest remaining quota.
+- **Optional alerts** cover 20%, 10% and 5% remaining, quota resets and activity completion. Enable **⌥⌘U** to toggle the popover from the keyboard.
+
+## Local verification
+
+Matched offline Release replays on Apple silicon running macOS 27.3.1 used two seconds of warm-up per scenario. Each version replayed 60 seconds of Antigravity WAL transitions and 45 seconds with the Codex popover open. Both used the same two limits, active style and provider fixtures. Total measured time was 210.01 seconds.
+
+| Measurement | 1.3.0 | 1.3.1 |
+|---|---:|---:|
+| Mean Antigravity CPU | 1.490% | 1.403% |
+| Antigravity writer thread CPU during fixture writes | 0.042% | 0.039% |
+| Antigravity submission latency P95 | 96.2 ms | 94.6 ms |
+| Mean CPU with Aurora popover open | 0.453% | 0.411% |
+| Peak sampled footprint | 37.41 MB | 37.29 MB |
+| Interrupt wakeups across both scenarios | 2,181 | 2,193 |
+| Package-idle wakeups across both scenarios | 25 | 44 |
+
+[Raw samples](docs/performance/1.3.1-samples.csv) include the write loop and run-loop driver. CPU is a percentage of one core. The writer contribution uses thread CPU time divided by elapsed time. Direct writes explain little of Antigravity’s CPU use. Both versions made 60 summary queries, matched all 105 expected counts and recorded zero lsof calls. P95 uses nearest rank from write start to UI submission for 60 transitions per version. No latency was measured in the popover scenario.
+
+These short runs show slightly lower mean CPU and higher combined wakeups. They do not establish a sustained improvement or battery savings. Idle and continuous Codex were outside this targeted comparison.
+
+All 19 regression groups passed. The menu bar, gauge and badge shared the same rotation angle at five samples across a 2.64-second cycle. Local checks covered light and dark appearances, missing and zero readings, shortcut conflicts, re-registration and strict ad hoc signature verification after ZIP extraction. Live provider traffic, system notification delivery and physical shortcut invocation were not tested. The app has no Apple notarization.
+
+# Usagi 1.3.0 · Build 8
+
+Local release candidate for Apple silicon and macOS 26 or later.
+
+## Amber Glass 2.0
+
+- **Dual Ring** shows the five-hour and weekly percentages together. The outer ring matches the first number. The inner ring matches the second. The new [Twin Orbit](docs/images/twin-orbit.png) popover keeps both windows in the same positions, even if one reading is missing.
+- New installs use Dual Ring. Saved layouts are respected. Right-click the indicator and choose **Menu Bar Layout → Dual Ring** to switch.
+- Choose Automatic, Light or Dark for the popover. The header shows when the reading was updated. Reset times can use countdowns, local time or day and time. Hover over the menu bar to see all limits.
+- Aurora keeps its synchronized 2.64-second Core Animation rotation. Quota changes animate independently. Existing activity styles, accessibility options and the B2 icon remain available.
+
+## Optional controls
+
+- Follow the lowest remaining quota or pin a row per provider. Near ties stay stable. Antigravity rings always come from one model group.
+- Turn on individual 20%, 10%, 5%, reset and activity alerts in **Notifications**. Usagi requests permission when you enable an alert. It remembers the most urgent threshold already reported for each window. Reset alerts require a new reading after the previous reset time.
+- Enable **⌥⌘U** to toggle the popover. The shortcut uses macOS hotkey registration. Alerts and the shortcut are off by default.
+
+## Local verification
+
+All 17 fixture test groups passed. The optimized arm64 app passed strict ad hoc signature verification before and after ZIP extraction. It has no Apple notarization.
+
+| Scenario | Measured seconds | Mean CPU | Peak footprint | Event latency P95 |
+|---|---:|---:|---:|---:|
+| External idle probe | 90.05 | 0.0158% | 15.86 MB | — |
+| Codex (2) | 90.00 | 0.681% | 16.04 MB | — |
+| Antigravity (3) | 60.01 | 1.685% | 16.32 MB | 96.5 ms |
+| Aurora popover (4) | 45.00 | 0.555% | 37.50 MB | — |
+| 16-file stress (6) | 60.00 | 2.563% | 29.38 MB | 107.5 ms |
+
+[Samples](docs/performance/1.3.0-samples.csv) cover 345.06 seconds on Apple silicon with macOS 27.3.1. The idle sampler measured nine interrupt wakeups and zero package-idle wakeups. All 255 replay counts matched, with zero observed lsof calls. Latency measures fixture write start to UI submission across 120 timed transitions. Active CPU includes fixture writes and a run-loop driver. The earlier 1.2.2 results used a different layout and quota fixture.
+
+The replay preceded a final change to skip redundant redraws for identical quota events in the same minute. The new regression test verifies that these events still advance refresh deadlines. No live provider requests, notification delivery, global shortcut activation, GPU load or battery savings were tested. These short runs do not establish long-term memory stability.
+
 # Usagi 1.2.2 · Build 7
 
 For Apple silicon Macs running macOS 26 or later. This release includes the monitoring changes from the unpublished 1.2.1 candidate.

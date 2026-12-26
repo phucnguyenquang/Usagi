@@ -12,12 +12,16 @@ struct Limit: Equatable {
     let reset: Date?
     var key: String { group.isEmpty ? window : group + " · " + window }
     var expired: Bool { reset.map { $0 <= Date() } ?? false }
-    var countdown: String {
+    var countdown:String {
+        guard reset != nil else { return "" }
+        return expired ? "Updating…" : "Resets in "+remainingTime
+    }
+    var remainingTime:String {
         guard let reset else { return "" }
         let mins = Int(ceil(reset.timeIntervalSinceNow/60))
         if mins <= 0 { return "Updating…" }
         let parts = [(mins/1440,"d"),(mins/60%24,"h"),(mins%60,"m")]
-        return "Resets in " + parts.filter{$0.0 > 0}.map{"\($0.0)\($0.1)"}.joined(separator:" ")
+        return parts.filter{$0.0 > 0}.map{"\($0.0)\($0.1)"}.joined(separator:" ")
     }
 }
 typealias Object = [String:Any]
@@ -187,9 +191,13 @@ final class Summaries {
     }
 }
 
+enum ActivityEnd:String {
+    case finished="Finished", interrupted="Interrupted", stopped="Stopped"
+}
+
 struct Activity {
     var count: Int?
-    var completed = false
+    var end:ActivityEnd?
     var limits: [Limit] = []
     var timestamp = Date.distantPast
 }

@@ -122,7 +122,7 @@ final class CodexLog {
     func reconcile(open: Set<String>?) -> Activity {
         guard let open else {
             var activity=read(Set(sessions.keys))
-            if activity.count==0 && !activity.completed { activity.count=nil }
+            if activity.count==0 && activity.end==nil { activity.count=nil }
             return activity
         }
         for path in sessions.keys where !open.contains(path) { sessions[path]=nil }
@@ -238,9 +238,13 @@ final class CodexLog {
         switch type {
         case "task_started": session.turns.insert(id)
         case "task_complete","turn_aborted":
-            if session.turns.remove(id) != nil, type=="task_complete",
+            if session.turns.remove(id) != nil,
                let stamp=obj?["timestamp"] as? String, let date=iso.date(from:stamp),
-               date >= initialized && date.timeIntervalSinceNow > -5 { result.completed=true }
+               date >= initialized && date.timeIntervalSinceNow > -5 {
+                // A mixed batch must not signal that every task succeeded.
+                if type=="turn_aborted" { result.end = .interrupted }
+                else if result.end==nil { result.end = .finished }
+            }
         default:break
         }
     }

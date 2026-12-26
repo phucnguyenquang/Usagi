@@ -11,7 +11,7 @@ let app=NSApplication.shared
 let ui=App()
 ui.selected = .codex
 ui.style = .flow
-ui.barLayout = .numeric
+ui.barLayout = BarLayout(rawValue:"Dual Ring") ?? .numeric
 ui.pop.contentViewController=NSViewController()
 ui.pop.contentViewController?.view=ui.glass
 ui.pop.appearance=NSAppearance(named:.darkAqua)
@@ -48,13 +48,13 @@ let holder=Process(),pipe=Pipe()
 holder.executableURL=URL(fileURLWithPath:home+"/codex")
 holder.standardInput=pipe
 holder.arguments=paths
-print("scenario,second,elapsed,cpu,footprint,interruptWakeups,idleWakeups,diskReadBytes,fdCapacity,sql,sqlMS,lsof,lsofMS,recovery,latencyMS,count")
+print("scenario,second,elapsed,cpu,footprint,interruptWakeups,idleWakeups,diskReadBytes,fdCapacity,sql,sqlMS,lsof,lsofMS,recovery,latencyMS,count,writerThreadCPUms")
 for (index,length) in [90,90,90,60,45,45,60].enumerated() {
     if let only=ProcessInfo.processInfo.environment["ONLY"], !only.contains(String(index)) { continue }
     if index>=1 && !holder.isRunning { try! holder.run() }
     let provider:Provider=index==3 ? .ag:.codex
     ui.selected=provider
-    ui.cache[provider]=QuotaCache(rows:[Limit(group:"",window:"Weekly",remaining:75,reset:nil)],updated:Date())
+    ui.cache[provider]=QuotaCache(rows:[Limit(group:"",window:"5-hour",remaining:82,reset:nil),Limit(group:"",window:"Weekly",remaining:64,reset:nil)],updated:Date())
     if index==2 || index==4 { writeEvent(0,"task_started") }
     var sent=0.0,latency = -1.0,expected = -1
     ui.monitor=ActivityMonitor(provider) { a in
@@ -69,6 +69,7 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
     var previous=start
     for second in 1...length {
         latency = -1
+        let writerStart=clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         if index==2 { writeEvent(0,"token_count") }
         if index==3 {
             expected=second%2;sent=CACurrentMediaTime()
@@ -81,11 +82,12 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
                 writeEvent(i,expected==0 ? "turn_aborted":"task_started")
             }
         }
+        let writerMS=Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)-writerStart)/1e6
         run(start+Double(second))
         let now=CACurrentMediaTime(),r=sample()
         let cpu=Double(r.ri_user_time+r.ri_system_time-last.ri_user_time-last.ri_system_time)*nanosPerTick/1e7/(now-previous)
         let fd=proc_pidinfo(getpid(),PROC_PIDLISTFDS,0,nil,0)/Int32(MemoryLayout<proc_fdinfo>.stride)
-        print("\(index),\(second),\(now-start),\(cpu),\(r.ri_phys_footprint),\(r.ri_interrupt_wkups-last.ri_interrupt_wkups),\(r.ri_pkg_idle_wkups-last.ri_pkg_idle_wkups),\(r.ri_diskio_bytesread-last.ri_diskio_bytesread),\(fd),\(sqlCount),\(sqlTime*1000),\(tools),\(toolTime*1000),\(recoveries),\(latency),\(ui.count ?? -1)")
+        print("\(index),\(second),\(now-start),\(cpu),\(r.ri_phys_footprint),\(r.ri_interrupt_wkups-last.ri_interrupt_wkups),\(r.ri_pkg_idle_wkups-last.ri_pkg_idle_wkups),\(r.ri_diskio_bytesread-last.ri_diskio_bytesread),\(fd),\(sqlCount),\(sqlTime*1000),\(tools),\(toolTime*1000),\(recoveries),\(latency),\(ui.count ?? -1),\(writerMS)")
         fflush(stdout)
         last=r;previous=now
     }

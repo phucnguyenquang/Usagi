@@ -22,5 +22,5 @@ read -r request
 echo '{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":10080}}}}'
 SH
 chmod +x "$tmp/success" "$tmp/.local/bin/codex"
-swiftc Sources/{App,Indicator,Interface,CodexLog,Watch}.swift "$tmp/Data.swift" Tests/main.swift -o "$tmp/tests"
+swiftc Sources/{App,Indicator,Interface,CodexLog,Watch,Features}.swift "$tmp/Data.swift" Tests/main.swift -o "$tmp/tests"
 HOME="$tmp" CODEX_HOME="$tmp/.codex" "$tmp/tests" "$tmp"

@@ -1,42 +1,58 @@
-<img src="Resources/Usagi.png" width="88" alt="Usagi rabbit icon">
+<img src="Resources/Usagi.png" width="80" alt="Usagi rabbit icon">
 
 # Usagi
 
-Usagi shows remaining Codex or Antigravity quota and live session activity in the macOS menu bar. Select one provider at a time. The quota arc stays fixed while Aurora moves around it during active work.
+See how much Codex or Antigravity quota remains and whether a session is working, right in the macOS menu bar.
 
-[Download Usagi 1.2.2 for Apple silicon](https://github.com/phucnguyenquang/Usagi/releases/download/v1.2.2/Usagi-1.2.2-macOS-arm64.zip) · [Release notes](RELEASE_NOTES.md)
+[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.3.1 from source](#build) · [Release notes](RELEASE_NOTES.md)
 
-## What’s new in 1.2.2
+## Amber Glass 2.1
 
-- **Midnight Monoline (B2)** gives Usagi an ivory rabbit outline and orange gauge on graphite. The new icon appears in Finder and the popover header. The menu bar still displays your selected provider and quota.
-- **Amber Glass** pairs a transparent neutral panel with orange controls. Reduce Transparency or Increase Contrast switches to an opaque panel. Orbit Flow retains its synchronized 2.64-second rotation.
-- **Activity and quota updates** share fewer reads during bursts. Session counts, percentages, bars and countdowns update in place when the layout stays the same.
+<img src="docs/images/halo.png" width="800" alt="Light and dark Usagi popovers with 82% remaining in five hours and 64% remaining this week, and two active Codex sessions">
+
+**Dual Ring** fits two ordinary readings in 70 points. It expands when a reading reaches 100%. The outer ring and first number show the five-hour percentage remaining. The inner ring and second number show the weekly percentage for the same model group. In the example, `82 · 64` means 82% and 64% remaining. The lower available percentage appears in bold when both values are present and differ. A dashed ring and a dash in the menu bar mean a reading is unavailable. A solid red ring means zero.
+
+Click the indicator to open **Halo**. The five-hour percentage sits to the left of the gauge and the weekly percentage to the right. Hover over either ring to see its local reset day and time. Use the provider name in the header to switch between Codex and Antigravity. Hover over the menu bar for individual limits, reset times, the session count and the last update. The previews use sample data and illustrated backgrounds. The native glass picks up your desktop.
+
+## Make it yours
+
+<img src="docs/images/layouts.png" width="800" alt="The five layouts, Dual Ring, Compact, Numeric, Ring Only and Micro">
+
+Right-click the indicator or open the gear menu. New installs use Dual Ring. If you already picked a layout, choose **Menu Bar Layout → Dual Ring** to try the new one.
+
+- **Pin a quota** by clicking its ring, percentage or model row. Each provider remembers your choice. The four single-ring layouts show that window. Dual Ring shows the pair for its model group.
+- **Automatically Select Lowest Quota** follows the lowest available reading. It holds near ties within one percentage point unless a warning boundary is crossed. Picking a row returns to manual selection.
+- **Appearance** follows macOS or sets the popover to Light or Dark. **Reset Display** shows a countdown, local time or day and time.
+- **Notifications** offers separate alerts at 20%, 10% and 5% remaining, after a reset and when activity finishes. Quota alerts require a known reset time. Usagi sends the most urgent enabled threshold reached on a refresh and remembers it for that window. It confirms resets on a subsequent provider reading.
+- **Toggle Usagi with ⌥⌘U** registers one global shortcut. The shortcut, automatic selection, alerts and Launch at Login are optional.
+
+<img align="right" src="docs/images/aurora.png" width="144" alt="Aurora rotating along the outer quota ring">
+
+### Activity
+
+**Orbit Flow** sends a warm trail around the outer ring once every 2.64 seconds. The menu bar, gauge and activity badge share a clock. The rings keep showing the quota while the trail moves. **Orbit** and **Pulse** are also available. A final Codex completion shows a checkmark for five seconds. An explicit cancellation shows **Interrupted**. Antigravity reports **Stopped** when activity returns to idle.
+
+Reduce Motion keeps the activity indicator static. Reduce Transparency or Increase Contrast gives the panel an opaque background.
+
+<br clear="right">
 
 ## Install
 
-Unzip the download and move Usagi.app to Applications. To upgrade, quit Usagi and replace it in its current location. Your preferences are stored separately from the app. The prebuilt app requires Apple silicon and macOS 26 or later. It is ad hoc signed and has no Apple notarization. macOS may block the downloaded app. You can also build it locally.
+Use Apple silicon and macOS 26 or later for the prebuilt app. Unzip the release and move Usagi.app to Applications. To upgrade, quit Usagi and replace it in its existing location. Settings are stored separately. Releases are ad hoc signed without Apple notarization. macOS may block a download. You can also build locally.
 
-Sign in to the provider you want to monitor using its own tools. Usagi uses the Codex CLI (including the bundled ChatGPT CLI) or the Antigravity CLI with support for `agy usage --json`. Quota availability and reset times depend on your account.
+Sign in using your provider’s own CLI. Usagi supports Codex, including the CLI bundled with ChatGPT, and Antigravity versions that support `agy usage --json`. Select one provider at a time.
 
-## Controls
+## Privacy and troubleshooting
 
-- Click the menu bar icon to open Amber Glass. The large gauge shows the selected limit. Click another quota row to display it in the gauge and menu bar. Each provider remembers its own selection.
-- Switch providers in the popover. Use the gear or right-click the icon to choose the displayed quota window, layout, activity style or launch at login.
-- Choose Compact, Numeric, Ring Only or Micro. Activity styles include Orbit Flow, Orbit and Pulse. Usagi respects Reduce Motion.
+Usagi reads local session events under `~/.codex` and conversation status databases under `~/.gemini`. It invokes the signed-in provider CLI for quota updates. The CLI may contact its service. Usagi has no analytics backend and does not read credential files. It stores preferences and notification deduplication state in macOS user defaults. Notifications can reveal the provider, model group, quota and activity status on your screen. They omit conversation text.
 
-## Data and limitations
-
-Usagi reads local session events in `~/.codex` and conversation status databases under `~/.gemini`. It invokes the signed-in provider CLI to refresh quota. Those tools may contact their respective services. Usagi has no analytics backend and stores preferences in macOS user defaults.
-
-Activity uses direct file notifications, with an 80 ms batching window. Usagi watches writes to open Codex rollouts and Antigravity summary databases, including SQLite write-ahead logs. It checks for missed changes about every 10 seconds while working and every 30 seconds while idle. Codex recovery checks open files through Darwin process APIs. A bounded `lsof` fallback runs only after two incomplete scans. Detection depends on when each provider writes its data.
-
-Codex quota follows session updates with a 15-minute fallback. Antigravity refreshes about every 5 minutes. Failed requests keep unexpired readings and retry with backoff. Hover over the indicator to check for a cached reading. A dashed ring means quota is unavailable. Readings below 20% turn yellow and those below 10% turn coral. A solid red ring indicates zero.
-
-Local file formats can change. Antigravity returning to idle signals that work stopped, not whether it succeeded. Approval detection is unavailable.
+- **Quota unavailable or cached** — Check the CLI installation and sign-in, then click refresh. Failed requests retain unexpired readings and retry with backoff. Codex follows session updates with a 15-minute fallback. Antigravity refreshes about every five minutes. Some accounts only expose one window.
+- **Activity looks delayed** — Detection depends on local writes. Usagi batches events for 80 ms and checks for missed changes about every 10 seconds while active and 30 seconds while idle. It follows open Codex rollouts and Antigravity SQLite databases and write-ahead logs. Two incomplete native Codex scans can trigger a bounded `lsof` fallback. Antigravity returning to idle indicates work stopped. Success and approval status are unknown.
+- **No alerts or shortcut** — Check macOS notification permissions and Focus, or check for another app using ⌥⌘U. Alerts follow the selected provider and do not schedule extra quota requests.
 
 ## Build
 
-With the macOS 26 or newer SDK and Swift command-line tools installed, run the following from the repository root.
+Use the macOS 26 or newer SDK and Swift command-line tools. The app uses Swift, system frameworks and SQLite with no third-party runtime dependencies.
 
 ```sh
 ./Tests/run.sh
@@ -44,13 +60,9 @@ With the macOS 26 or newer SDK and Swift command-line tools installed, run the f
 open Usagi.app
 ```
 
-The build uses system frameworks and SQLite. No third-party runtime dependencies are required.
+## Performance checks
 
-## Performance and tests
-
-The [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) and [raw samples](docs/performance/1.2.2-samples.csv) separate external idle measurements from synthetic activity replay. The runs did not establish lower wakeups or battery savings.
-
-Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios in the audit.
+Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=34 ./Bench/run.sh > replay.csv` for the Antigravity and open Halo checks in the [1.3.1 release notes](RELEASE_NOTES.md). The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
 
 ## Credits
 

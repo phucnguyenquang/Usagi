@@ -30,11 +30,17 @@ append(event("task_complete","long"))
 precondition(read().count==1)
 append(event("turn_aborted","second"))
 let interrupted=read()
-precondition(interrupted.count==0 && !interrupted.completed)
+precondition(interrupted.count==0 && interrupted.end == .interrupted)
 append(event("task_started","fast")+event("task_complete","fast"))
 let short=read()
-precondition(short.count==0 && short.completed)
-precondition(!read().completed)
+precondition(short.count==0 && short.end == .finished)
+precondition(read().end==nil)
+append(event("task_started","one")+event("task_started","two"))
+append(event("turn_aborted","one")+event("task_complete","two"))
+let mixedTurns=read()
+precondition(mixedTurns.count==0 && mixedTurns.end == .interrupted)
+append(event("task_started","oldAbort",age:100)+event("turn_aborted","oldAbort",age:90))
+precondition(read().end==nil)
 let line=event("task_started","burst")
 append(String(line.dropLast(4)))
 precondition(read().count==0)
@@ -119,7 +125,7 @@ for style in ActivityStyle.allCases {
         for dark in [true,false] {
             for provider in Provider.allCases {
                 for n:Int? in [nil,0,1,19,82,100] {
-                    let icon=statusImage(provider,n,true,false,dark,layout,style)
+                    let icon=statusImage(provider,n,true,nil,dark,layout,style)
                     precondition(icon.size==NSSize(width:layout.width(n),height:22))
                 }
             }
@@ -157,9 +163,9 @@ for provider in Provider.allCases {
     ui.count=1
     ui.layout()
     let canvas=ui.glass.contentView!
-    precondition(canvas.frame.width==310)
+    precondition(canvas.frame.width==320)
     let choices=canvas.subviews.compactMap { $0 as? NSButton }.filter { $0.identifier != nil }
-    precondition(choices.count==rows.count-1)
+    precondition(choices.count==rows.count)
     let choice=choices.last!
     choice.performClick(nil)
     precondition(ui.chosen?.key==choice.identifier!.rawValue)
@@ -176,7 +182,7 @@ for provider in Provider.allCases {
     precondition(labels.contains("Quota unavailable") && labels.contains("Activity unavailable"))
     ui.prefs.removeObject(forKey:ui.key)
 }
-print("PASS Lunar Glass, grouped quota selection, expired and unavailable states")
+print("PASS Halo, grouped quota selection, expired and unavailable states")
 
 let sessions=home+"/.codex/sessions"
 let fm=FileManager.default
@@ -358,21 +364,205 @@ showQuota(100,50)
 let panel=ui.glass.contentView as! Canvas
 let trails=panel.subviews.compactMap { ($0 as? MotionView)?.layer?.sublayers?.first }
 precondition(trails.count==2)
-let bar=panel.layer!.sublayers!.compactMap { $0 as? CAGradientLayer }.first!
-precondition(abs(bar.frame.width-138)<0.01)
+let arcs=panel.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }
+precondition(arcs.count==4)
+let outerFill=arcs[1],innerFill=arcs[3]
+precondition(outerFill.strokeEnd==1 && innerFill.strokeEnd==0.5)
 ui.count=3
 showQuota(0,14)
 precondition(ui.glass.contentView===panel && ui.remaining==0)
 precondition(panel.sessionLabel?.stringValue=="3 active sessions")
-precondition(abs(bar.frame.width-38.64)<0.01)
+precondition(abs(innerFill.strokeEnd-0.14)<0.001 && outerFill.strokeEnd==0)
 precondition(panel.subviews.compactMap { ($0 as? NSButton)?.toolTip }.contains { $0.contains("14%") })
 precondition(trails.allSatisfy { $0.superlayer != nil })
 showQuota(82,0)
-precondition(bar.frame.width==0)
+precondition(innerFill.strokeEnd==0 && abs(outerFill.strokeEnd-0.82)<0.001)
 let cached=MotionView()
-cached.aurora(center:.zero,radius:34,moving:false)
+cached.aurora(center:.zero,radius:61,moving:false,dark:panel.dark)
 precondition((cached.layer!.sublayers!.first!.contents! as AnyObject) === (trails[0].contents! as AnyObject))
 if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-    precondition(ui.glass.style == .clear && panel.layer!.backgroundColor!.alpha<0.25)
+    precondition(ui.glass.style == .clear && panel.layer!.backgroundColor!.alpha<0.7)
 }
 print("PASS Amber Glass, quota and session updates, retained layers and shared Aurora pixels")
+
+let trial="Usagi.Tests."+UUID().uuidString
+let local=UserDefaults(suiteName:trial)!
+defer { local.removePersistentDomain(forName:trial) }
+let tracker=QuotaAlerts(prefs:local)
+let clockStart=Date(timeIntervalSince1970:1800000000)
+func sampleLimit(_ n:Int,_ window:String="5-hour",_ group:String="",_ end:Double=100)->Limit {
+    Limit(group:group,window:window,remaining:n,reset:clockStart.addingTimeInterval(end))
+}
+func alerts(_ n:Int,_ at:Double=0,_ end:Double=100)->[String] {
+    tracker.messages([sampleLimit(n,"5-hour","",end)],provider:.codex,now:clockStart.addingTimeInterval(at))
+}
+precondition(alerts(5).isEmpty)
+for setting in Notice.allCases { local.set(true,forKey:setting.key) }
+precondition(alerts(21).isEmpty && alerts(20).count==1 && alerts(18).isEmpty)
+precondition(alerts(10).count==1 && alerts(4).count==1 && alerts(0).isEmpty)
+precondition(alerts(100,101,200).count==1 && alerts(100,102,200).isEmpty)
+precondition(alerts(4,103,200).count==1 && alerts(3,104,200).isEmpty)
+precondition(alerts(1,201,200).isEmpty)
+precondition(tracker.messages([sampleLimit(4)],provider:.ag,now:clockStart).count==1)
+print("PASS opt-in alerts, threshold jumps, reset and provider isolation")
+
+func quotaRow(_ group:String,_ window:String,_ n:Int,_ end:Date = .distantFuture)->Limit {
+    Limit(group:group,window:window,remaining:n,reset:end)
+}
+let week=quotaRow("Gemini","Weekly",4)
+let five=quotaRow("Gemini","5-hour",82)
+let other=quotaRow("Claude","5-hour",2)
+let mixedRows=[other,week,five]
+let pair=OrbitPair(mixedRows,selected:week)
+precondition(pair.outer==five && pair.inner==week)
+precondition(OrbitPair([week],selected:week).outer==nil)
+precondition(constrained(mixedRows,previous:week.key)==other)
+precondition(constrained([five,quotaRow("Gemini","Weekly",81)],previous:five.key)==five)
+precondition(constrained([five,quotaRow("Gemini","Weekly",0,.distantPast)],previous:nil)==five)
+precondition(week.resetText(.day) != week.resetText(.relative))
+precondition(quotaRow("","Weekly",12,.distantPast).resetText(.time)=="Updating…")
+ui.barLayout = .dual
+ui.cache[.codex]=QuotaCache(rows:[week,five],updated:Date())
+ui.prefs.set(true,forKey:ui.smartKey)
+ui.redraw()
+precondition(ui.chosen==week && ui.item.button?.toolTip?.contains("82%")==true)
+ui.pin(five.key)
+precondition(!ui.smart && ui.chosen==five)
+ui.prefs.removeObject(forKey:ui.smartKey)
+ui.prefs.removeObject(forKey:ui.key)
+for theme in PanelTheme.allCases {
+    ui.prefs.set(theme.rawValue,forKey:"theme")
+    ui.layout()
+    let surface=ui.glass.contentView as! Canvas
+    if theme != .automatic { precondition(surface.dark == (theme == .dark)) }
+    for label in surface.subviews.compactMap({ $0 as? NSTextField }) {
+        precondition(label.frame.minX>=0 && label.frame.maxX<=surface.bounds.width)
+    }
+}
+ui.prefs.removeObject(forKey:"theme")
+print("PASS dual ring order, expiry, smart selection, manual pins, tooltip and appearances")
+
+ui.selected = .codex
+ui.style = .flow
+ui.cache[.codex]=QuotaCache(rows:[week],updated:Date())
+ui.layout()
+let oneWindow=ui.glass.contentView as! Canvas
+let singleArcs=oneWindow.layer!.sublayers!.compactMap { $0 as? CAShapeLayer }
+precondition(singleArcs.count==4 && singleArcs[0].lineDashPattern != nil)
+precondition(singleArcs[1].strokeEnd==0 && abs(singleArcs[3].strokeEnd-0.04)<0.001)
+ui.pending.insert(.codex)
+ui.layout()
+precondition(ui.glass.contentView===oneWindow && oneWindow.spinner != nil)
+ui.pending.remove(.codex)
+ui.layout()
+precondition(ui.glass.contentView===oneWindow && oneWindow.spinner==nil)
+// Registration is opt-in. No global key is claimed by tests.
+precondition(ui.shortcut==nil)
+ui.count=0
+ui.update(Activity(count:0,end:.finished))
+precondition(ui.outcome == .finished)
+ui.update(Activity(count:1))
+precondition(ui.outcome==nil && ui.active)
+ui.sleepNow()
+print("PASS absent outer ring, stable refresh controls and rapid activity reversal")
+
+let minute=Date(timeIntervalSince1970:floor(Date().timeIntervalSince1970/60)*60-60)
+let refreshed=minute.addingTimeInterval(25)
+let steady=App()
+steady.selected = .codex
+steady.count=1
+steady.cache[.codex]=QuotaCache(rows:[five,week],updated:minute)
+steady.update(Activity(count:1,limits:[five,week],timestamp:refreshed))
+precondition(steady.cache[.codex]?.updated==refreshed)
+precondition(steady.deadlineTimer?.fireDate==refreshed.addingTimeInterval(900))
+steady.update(Activity(count:1,limits:[week],timestamp:minute))
+precondition(steady.limits==[five,week])
+steady.sleepNow()
+precondition(steady.deadlineTimer==nil)
+print("PASS duplicate readings advance deadlines and reject older events")
+
+for outer:Int? in [nil,0,1,82,100] {
+    for inner:Int? in [nil,0,1,64,100] {
+        let width:CGFloat=70+(outer==100 ? 8:0)+(inner==100 ? 8:0)
+        for dark in [false,true] {
+            let icon=statusImage(.codex,outer,true,nil,dark,.dual,.flow,inner:inner)
+            precondition(icon.size==NSSize(width:width,height:22))
+        }
+    }
+}
+precondition(lowerQuota(0,than:5) && !lowerQuota(64,than:64))
+precondition(!lowerQuota(nil,than:12) && !lowerQuota(82,than:nil))
+ui.asleep=false
+ui.count=0
+ui.outcome=nil
+ui.selected = .codex
+ui.style = .flow
+ui.barLayout = .dual
+ui.cache[.codex]=QuotaCache(rows:[five,week],updated:Date())
+ui.drawItem()
+let staticIcon=ui.item.button!.image!
+ui.update(Activity(count:1))
+precondition(ui.item.button?.image === staticIcon)
+ui.update(interrupted)
+precondition(ui.outcome == .interrupted && ui.completion?.isValid==true)
+ui.update(Activity(count:1))
+precondition(ui.outcome==nil && ui.completion?.isValid != true)
+ui.selected = .ag
+ui.update(Activity(count:0))
+precondition(ui.outcome == .stopped)
+ui.completion?.fire()
+precondition(ui.outcome==nil)
+print("PASS compact dual widths, bitmap reuse, interruption and Antigravity stop")
+
+ui.selected = .codex
+ui.count=2
+let sampleReset=Date().addingTimeInterval(9250)
+let soon=quotaRow("","5-hour",82,sampleReset)
+let later=quotaRow("","Weekly",64,sampleReset.addingTimeInterval(270000))
+for theme in [PanelTheme.light,.dark] {
+    ui.prefs.set(theme.rawValue,forKey:"theme")
+    ui.prefs.set(ResetFormat.relative.rawValue,forKey:"resetFormat")
+    ui.cache[.codex]=QuotaCache(rows:[soon,later],updated:Date())
+    ui.layout()
+    let surface=ui.glass.contentView as! Canvas
+    precondition(surface.frame.size==NSSize(width:320,height:282))
+    let target=surface.subviews.compactMap { $0 as? RingTargets }.first!
+    precondition(target.frame.midX==160 && target.frame.midY==143)
+    let fields=surface.subviews.compactMap { $0 as? NSTextField }
+    let left=fields.first { $0.stringValue=="82%" }!
+    let right=fields.first { $0.stringValue=="64%" }!
+    precondition(left.frame.maxX<95 && right.frame.minX>225 && right.textColor==surface.accent)
+    let activeTrail=surface.subviews.compactMap { ($0 as? MotionView)?.layer?.sublayers?.first }.first!
+    target.track(NSPoint(x:72,y:11))
+    precondition(target.buttons[0]!.over && !target.buttons[1]!.over)
+    precondition(fields.contains { $0.stringValue==soon.haloReset(.day).1 })
+    target.track(NSPoint(x:72,y:26))
+    precondition(!target.buttons[0]!.over && target.buttons[1]!.over)
+    precondition(fields.contains { $0.stringValue==later.haloReset(.day).1 })
+    target.track(NSPoint(x:72,y:72))
+    precondition(!target.buttons[1]!.over && fields.filter { $0.stringValue=="Resets in" }.count==2)
+    ui.cache[.codex]=QuotaCache(rows:[soon,quotaRow("","Weekly",100,sampleReset)],updated:Date())
+    ui.layout()
+    precondition(surface===ui.glass.contentView && activeTrail.superlayer != nil)
+    precondition(left.textColor==surface.accent && right.textColor==surface.ink)
+    precondition(right.stringValue=="100%" && right.intrinsicContentSize.width<=right.frame.width)
+    precondition(abs(left.frame.minY+left.intrinsicContentSize.height/2-right.frame.minY-right.intrinsicContentSize.height/2)<1)
+    for button in target.buttons.values {
+        precondition(button.action == #selector(App.chooseRow(_:)) && button.accessibilityLabel()?.contains("Pin ")==true)
+    }
+    let picker=surface.subviews.compactMap { $0 as? NSButton }.first { $0.action == #selector(App.providerMenu(_:)) }
+    precondition(picker?.accessibilityLabel()?.contains("Codex")==true)
+    for format in ResetFormat.allCases {
+        ui.prefs.set(format.rawValue,forKey:"resetFormat")
+        ui.layout()
+        let view=ui.glass.contentView!
+        let rep=view.bitmapImageRepForCachingDisplay(in:view.bounds)!
+        view.cacheDisplay(in:view.bounds,to:rep)
+        precondition(rep.pixelsWide>=320 && rep.pixelsHigh>=282)
+        precondition(view.subviews.allSatisfy { view.bounds.contains($0.frame) })
+    }
+}
+ui.prefs.removeObject(forKey:"theme")
+ui.prefs.removeObject(forKey:"resetFormat")
+ui.sleepNow()
+print("PASS Halo geometry, both appearances, reset modes, hover and emphasis reversal")

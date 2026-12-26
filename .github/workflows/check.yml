@@ -1,0 +1,22 @@
+name: Check Usagi
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test local fixtures
+        run: ./Tests/run.sh
+      - name: Build and verify packaged app
+        run: |
+          ./build.sh
+          cd "$RUNNER_TEMP"
+          ditto -c -k --keepParent "$GITHUB_WORKSPACE/Usagi.app" Usagi.zip
+          ditto -x -k Usagi.zip extracted
+          cmp "$GITHUB_WORKSPACE/Info.plist" extracted/Usagi.app/Contents/Info.plist
+          codesign --verify --deep --strict extracted/Usagi.app
+          lipo -verify_arch arm64 extracted/Usagi.app/Contents/MacOS/Usagi
