@@ -1,3 +1,12 @@
+# Usagi 1.5.1 · Build 14
+
+## Desktop Activity Assist
+
+- Turn on **Desktop Activity Assist** from the right-click menu with Codex enabled. It starts off and requires macOS Accessibility access.
+- A **Working** badge in the Codex sidebar can keep Aurora, Orbit or Pulse active for work that produces no local session events. Aurora keeps its synchronized 2.64-second rotation.
+- Local sessions still determine counts, elapsed time and completion alerts. Desktop badges cannot identify cloud sessions reliably. Missing or hidden badges can delay or prevent detection.
+- Usagi reuses its existing activity checks, reads UI status off the main thread and drops the observer on sleep, provider disablement or Desktop exit.
+
 # Usagi 1.5.0 · Build 13
 
 ## Amber Glass 4.0

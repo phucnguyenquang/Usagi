@@ -88,7 +88,14 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
         ui.update(a,for:provider)
         if a.count==expected && sent>0 { latency=(CACurrentMediaTime()-sent)*1000;sent=0 }
     }
+    // Opt-in, read-only Desktop probe. Never request permission from a benchmark.
+    let assist=ProcessInfo.processInfo.environment["ASSIST"]=="1"
+    if assist {
+        precondition(provider == .codex && DesktopAssist.trusted())
+        ui.session.monitor?.setDesktop { ui.desktopChanged($0) }
+    }
     run(CACurrentMediaTime()+2)
+    if assist { fputs("Desktop hint after warm-up: \(ui.session.desktop)\n",stderr) }
     if index==4 { ui.clicked(ui.item.button!);precondition(ui.pop.isShown && ui.active) }
     if ui.both {
         precondition(ui.activity(.ag).active && ui.glass.contentView is Tandem)
@@ -126,6 +133,7 @@ for (index,length) in [90,90,90,60,45,45,60].enumerated() {
         fflush(stdout)
         last=r;previous=now
     }
+    if assist { fputs("Desktop hint at end: \(ui.session.desktop)\n",stderr) }
     ui.pop.close()
     for p in ui.providers { ui.activity(p).stop() }
 }

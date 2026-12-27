@@ -103,6 +103,27 @@ final class ActivityMonitor {
     private var watch:Watch!
     private var recovery:Timer?
     private var working=false
+    private var desktopWorking=false
+    private var desktop:DesktopAssist?
+    func setDesktop(_ handler:((Bool)->Void)?) {
+        guard provider == .codex else { return }
+        guard let handler else {
+            desktop=nil
+            setHint(false)
+            return
+        }
+        if desktop==nil {
+            desktop=DesktopAssist { [weak self] active in
+                self?.setHint(active)
+                handler(active)
+            }
+        }
+    }
+    private func setHint(_ active:Bool) {
+        guard desktopWorking != active else {return}
+        desktopWorking=active
+        if !working,active,(recovery?.fireDate.timeIntervalSinceNow ?? .infinity)>10 { schedule() }
+    }
 
     init(_ provider:Provider, receive:@escaping (Activity)->Void) {
         self.provider=provider
@@ -112,8 +133,8 @@ final class ActivityMonitor {
     }
     private func schedule() {
         recovery?.invalidate()
-        let timer=Timer(timeInterval:working ? 10:30,repeats:false) { [weak self] _ in self?.check() }
-        timer.fireDate=Date(timeIntervalSinceNow:working ? 10:30)
+        let timer=Timer(timeInterval:(working || desktopWorking) ? 10:30,repeats:false) { [weak self] _ in self?.check() }
+        timer.fireDate=Date(timeIntervalSinceNow:(working || desktopWorking) ? 10:30)
         timer.tolerance=1
         RunLoop.main.add(timer,forMode:.common)
         recovery=timer
@@ -130,6 +151,7 @@ final class ActivityMonitor {
             return
         }
         reading=true
+        if paths == nil { desktop?.recover() }
         if provider == .ag && paths == nil {
             // A full summary read includes every root already queued.
             changed.removeAll()
@@ -169,6 +191,7 @@ final class ActivityMonitor {
             working=busy
             schedule()
         }
+        if a.end != nil { desktop?.event() }
         receive(a)
         reading=false
         if fullPending {

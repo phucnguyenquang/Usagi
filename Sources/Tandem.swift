@@ -168,7 +168,7 @@ final class Tandem:Canvas {
                     motion=view
                 }
             }
-            let state=a.active ? "Working · \(a.count ?? 0) session"+(a.count==1 ? "":"s"):a.outcome?.rawValue ?? (a.count==nil ? "Activity unavailable":"Idle")
+            let state=a.desktopOnly ? "Desktop activity":a.active ? "Working · \(a.count ?? 0) session"+(a.count==1 ? "":"s"):a.outcome?.rawValue ?? (a.count==nil ? "Activity unavailable":"Idle")
             if status.stringValue != state { status.stringValue=state }
             status.textColor=a.active || a.outcome != nil ? self.accent:self.ink.withAlphaComponent(0.8)
             let cache=app.cache[p]

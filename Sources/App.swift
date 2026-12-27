@@ -12,9 +12,15 @@ final class ProviderActivity {
     var workingSince:Date?
     var outcome:ActivityEnd?
     var completion:Timer?
-    var active:Bool { (count ?? 0)>0 }
+    var desktop=false
+    var localActive:Bool { (count ?? 0)>0 }
+    var active:Bool { localActive || desktop }
+    var desktopOnly:Bool { desktop && !localActive }
+    var visibleOutcome:ActivityEnd? { active ? nil:outcome }
     func stop() {
+        monitor?.setDesktop(nil)
         monitor=nil
+        desktop=false
         completion?.invalidate()
         completion=nil
         count=nil
@@ -50,7 +56,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
     var failed:Bool { cache[context]?.stale ?? false }
     var count:Int? { session.count }
     var active:Bool { session.active }
-    var outcome:ActivityEnd? { session.outcome }
+    var outcome:ActivityEnd? { session.visibleOutcome }
     var canAnimate:Bool { !asleep && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     var moving:Bool { active && canAnimate }
     var deadlineTimer:Timer?
@@ -184,6 +190,27 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
                 state.monitor=ActivityMonitor(p) { [weak self] a in self?.update(a,for:p) }
             }
         }
+        configureDesktop()
+    }
+    var desktopEnabled:Bool { prefs.bool(forKey:"desktopAssist") }
+    private func configureDesktop() {
+        if desktopEnabled {
+            codex.monitor?.setDesktop { [weak self] in self?.desktopChanged($0) }
+        } else {
+            codex.monitor?.setDesktop(nil)
+            desktopChanged(false)
+        }
+    }
+    func desktopChanged(_ active:Bool) {
+        guard !asleep,providers.contains(.codex),codex.desktop != active else {return}
+        codex.desktop=active
+        if !codex.localActive { redraw() }
+    }
+    @objc func toggleDesktop() {
+        let enable = !desktopEnabled
+        if enable { _=DesktopAssist.trusted(prompt:true) }
+        prefs.set(enable,forKey:"desktopAssist")
+        configureDesktop()
     }
     func update(_ a:Activity,for p:Provider) {
         guard !asleep,providers.contains(p) else { return }
@@ -203,14 +230,15 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         guard change else { return }
         if state.outcome != nil && a.count==0 && end==nil { redraw();return }
         if (a.count ?? 0)==0 { state.workingSince=nil }
-        else if !state.active { state.workingSince=Date() }
+        else if !state.localActive { state.workingSince=Date() }
         state.count=a.count
         state.outcome=end
         state.completion?.invalidate()
         state.completion=nil
         if let end {
             if end != .interrupted && prefs.bool(forKey:Notice.finished.key) {
-                notify([p == .ag ? "Activity stopped" : "Task completed"],for:p)
+                let message=p == .ag ? "Activity stopped" : (state.desktop ? "Local task completed":"Task completed")
+                notify([message],for:p)
             }
             state.completion=Timer.scheduledTimer(withTimeInterval:5,repeats:false){ [weak self,weak state] _ in
                 state?.outcome=nil;state?.completion=nil;self?.redraw()
@@ -256,7 +284,8 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
                 let mark = row.key==current?.key ? "• " : ""
                 lines.append(mark+row.key+"   "+row.reading+"   "+row.resetText(.day))
             }
-            if let count=state.count { lines.append(count==0 ? (state.outcome?.rawValue ?? "Idle") : "\(count) active session"+(count==1 ? "":"s")) }
+            if state.desktopOnly { lines.append("Desktop activity detected") }
+            else if let count=state.count { lines.append(count==0 ? (state.outcome?.rawValue ?? "Idle") : "\(count) active session"+(count==1 ? "":"s")) }
             else { lines.append("Activity unavailable") }
             let stamp=freshness(p)
             if !stamp.isEmpty { lines.append(stamp) }
@@ -280,7 +309,7 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
         guard let b=item.button else { return }
         let dark=b.effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         let p=barProvider,state=activity(p)
-        let active=state.active,outcome=state.outcome
+        let active=state.active,outcome=state.visibleOutcome
         let windows=barLayout == .dual ? pair(for:p):nil
         let n = barLayout == .dual ? windows?.outer?.value : chosen(for:p)?.value
         let inner=windows?.inner?.value
@@ -383,6 +412,11 @@ final class App:NSObject,NSApplicationDelegate,NSPopoverDelegate {
             m.state=prefs.bool(forKey:n.key) ? .on:.off
         }
         menu.addItem(withTitle:"Notifications",action:nil,keyEquivalent:"").submenu=notices
+        if providers.contains(.codex) {
+            let denied=desktopEnabled && !DesktopAssist.trusted()
+            add(denied ? "Desktop Activity Assist · Needs Access":"Desktop Activity Assist",
+                #selector(toggleDesktop),desktopEnabled).toolTip="Detect Working badges in Codex Desktop. Requires Accessibility access."
+        }
         _=add("Toggle Usagi with ⌥⌘U",#selector(toggleShortcut),shortcut != nil)
         _=add("Launch at Login",#selector(login(_:)),LoginItem.state == .on)
         _=add("Quit Usagi",#selector(quit))

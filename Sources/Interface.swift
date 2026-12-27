@@ -427,7 +427,7 @@ extension App {
         let windows=pair
         let insight=cache[selected]?.insight(windows,at:Date(),interval:selected.refreshInterval)
         let state=PopoverState(provider:selected,pair:windows.rows.map(\.key),keys:limits.map(\.key),
-            active:active,known:count != nil,dark:dark,format:resetFormat,inspecting:inspecting,hasInsight:insight != nil,outcome:outcome,busy:busy && limits.isEmpty,failed:failed,moving:moving,style:style,opaque:opaque)
+            active:active,known:count != nil || active,dark:dark,format:resetFormat,inspecting:inspecting,hasInsight:insight != nil,outcome:outcome,busy:busy && limits.isEmpty,failed:failed,moving:moving,style:style,opaque:opaque)
         func update(_ v:Canvas) {
             v.refreshing(busy)
             if let stamp=v.stamp {
@@ -439,7 +439,11 @@ extension App {
             let outer=windows.outer?.value,inner=windows.inner?.value
             let emphasis=lowerQuota(outer,than:inner) ? windows.outer?.key:
                 lowerQuota(inner,than:outer) ? windows.inner?.key:nil
-            v.update(limits,count:count,emphasis:emphasis,workingSince:session.workingSince)
+            v.update(limits,count:session.desktopOnly ? nil:count,emphasis:emphasis,workingSince:session.workingSince)
+            if session.desktopOnly,let field=v.sessionLabel {
+                updateText(field,"Desktop activity detected",right:302,width:200)
+                field.toolTip=nil
+            }
             if let insight {
                 if !insight.expandable { v.expanded=false }
                 v.showInsight?(insight,v.expanded)
@@ -537,7 +541,7 @@ extension App {
         let status=active ? "Working":outcome?.rawValue ?? (count==nil ? "Activity unavailable":"Idle")
         let highlighted=active || outcome != nil
         v.label(status,highlighted ? 39:28,y0,12,highlighted ? v.accent:.secondaryLabelColor,.medium)
-        if count != nil { v.sessionLabel=v.field(302,y0,12,.secondaryLabelColor) }
+        if count != nil || active { v.sessionLabel=v.field(302,y0,12,.secondaryLabelColor) }
         update(v)
         glass.contentView=v
     }

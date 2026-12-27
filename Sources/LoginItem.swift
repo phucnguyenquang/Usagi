@@ -153,7 +153,10 @@ private struct LoginList {
         for item in items {
             var failure:Unmanaged<CFError>?
             let url=LSSharedFileListItemCopyResolvedURL(item,flags,&failure)?.takeRetainedValue() as URL?
-            let error=failure?.takeRetainedValue() as NSError?
+            let error=failure.map { retained -> NSError in
+                let value=retained.takeRetainedValue()
+                return NSError(domain:CFErrorGetDomain(value) as String,code:CFErrorGetCode(value),userInfo:nil)
+            }
             if let url,url.isFileURL,url.resolvingSymlinksInPath().path==app.path {
                 current.append(item)
             } else if url==nil,LoginState.ownsBrokenItem(id:LSSharedFileListItemGetID(item),

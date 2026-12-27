@@ -4,7 +4,7 @@
 
 Monitor Codex and Antigravity together or individually in the macOS menu bar. See how many sessions are working, how much quota remains and when it resets.
 
-[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.5.0 from source](#build) · [Release notes](RELEASE_NOTES.md)
+[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.5.1 from source](#build) · [Release notes](RELEASE_NOTES.md)
 
 ## Amber Glass 4.0
 
@@ -60,9 +60,17 @@ Reduce Motion keeps the activity indicator static. Reduce Transparency or Increa
 
 <br clear="right">
 
+### Desktop Activity Assist
+
+With Codex enabled, right-click the menu bar item and choose **Desktop Activity Assist**. This optional feature starts off. macOS may ask you to allow Accessibility access for Usagi. If the menu says **Needs Access**, check System Settings → Privacy & Security → Accessibility. Turn the option off to stop observing Desktop.
+
+When the Codex sidebar exposes a **Working** badge, Usagi can keep the activity indicator on even if it sees no local task. Halo shows **Desktop activity detected** and Tandem shows **Desktop activity**. Session counts, elapsed time and completion alerts still come from local activity. A single session can appear in several places and a badge alone cannot tell local work from cloud work.
+
+This is a best-effort hint. Keep the sidebar available. Hidden rows, other languages, layout changes or missing permissions can prevent detection. Desktop can also stop exposing its window in the background. Bring it to the foreground to trigger another check. A missing badge never sends a completion alert. Changes may take until the next activity check to appear. Quitting Desktop leaves local monitoring running. Usagi reads sidebar status via macOS Accessibility, keeps only temporary UI references and does not save conversation titles or text. The feature adds no provider requests or recurring timer.
+
 ## Install
 
-[Download Usagi 1.5.0](https://github.com/phucnguyenquang/Usagi/releases/download/v1.5.0/Usagi-1.5.0-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
+[Download Usagi 1.5.1](https://github.com/phucnguyenquang/Usagi/releases/download/v1.5.1/Usagi-1.5.1-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
 
 1. Quit Usagi if it’s running. Unzip the release.
 2. Move Usagi.app to Applications. For an upgrade, replace the existing copy at the same path. Settings are stored separately.
@@ -94,6 +102,8 @@ open Usagi.app
 ## Performance checks
 
 Run `./Bench/idle.sh > idle.csv` for 90 seconds of external sampling with simulated quota. Run `./Bench/run.sh > results.csv` for an eight-minute offline replay that temporarily shows a menu bar item and popover. Use `ONLY=2346 ./Bench/run.sh > active.csv` for the four active scenarios. Replay CPU includes fixture writes and run-loop overhead. Use `ONLY=4 ./Bench/run.sh > halo.csv` for the 45-second open Halo check with simulated quota history in the [1.4.0 release notes](https://github.com/phucnguyenquang/Usagi/releases/tag/v1.4.0). Use `TANDEM=1 ONLY=4 ./Bench/run.sh > tandem.csv` for a 45-second replay with both providers working and the timeline expanded. The `writerThreadCPUms` column isolates the calling thread’s CPU time around fixture writes. See the [1.2.2 audit](docs/performance/1.2.2-performance-audit.md) for the earlier methodology and results.
+
+For an optional live check run `ASSIST=1 ONLY=0 ./Bench/run.sh > desktop.csv` with an existing Desktop task. This requires existing Accessibility access and never requests it. Local data stays simulated. The benchmark prints the initial and final Desktop hint to standard error. The CSV count remains the local count.
 
 ## Credits
 

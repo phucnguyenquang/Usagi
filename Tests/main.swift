@@ -881,3 +881,110 @@ precondition(ProviderReading.comparison(bothZero).contains("Equal"))
 timeline.update([missing,staleReading],at:duoTime)
 precondition(timeline.markers.isEmpty)
 print("PASS concurrent offline quota refresh, duplicate request suppression and coincident resets")
+
+let assist=App()
+assist.selected = .codex
+assist.both=false
+assist.style = .flow
+assist.pop.contentViewController=NSViewController()
+assist.pop.contentViewController?.view=assist.glass
+assist.cache[.codex]=QuotaCache(rows:codexRows,updated:duoTime)
+assist.cache[.ag]=QuotaCache(rows:agRows,updated:duoTime)
+precondition(!assist.desktopEnabled)
+assist.update(Activity(count:0),for:.codex)
+let originalDeadline=assist.deadlineTimer?.fireDate
+assist.desktopChanged(true)
+precondition(assist.active && assist.count==0 && assist.session.workingSince==nil)
+precondition(assist.item.button!.toolTip!.contains("Desktop activity detected"))
+precondition(assist.deadlineTimer?.fireDate==originalDeadline)
+for theme in [PanelTheme.light,.dark] {
+    assist.prefs.set(theme.rawValue,forKey:"theme")
+    assist.layout()
+    let canvas=assist.glass.contentView as! Canvas
+    precondition(canvas.sessionLabel?.stringValue=="Desktop activity detected")
+    let image=assist.item.button!.image
+    for _ in 0..<1000 { assist.desktopChanged(true) }
+    assist.update(Activity(count:2),for:.codex)
+    assist.layout()
+    precondition(assist.session.workingSince != nil && assist.count==2)
+    precondition(assist.item.button!.image===image && assist.glass.contentView===canvas)
+    precondition(canvas.sessionLabel?.stringValue.hasPrefix("2 sessions")==true)
+    assist.update(Activity(count:0,end:.finished),for:.codex)
+    precondition(assist.active && assist.outcome==nil && assist.session.workingSince==nil)
+    assist.session.completion?.fire()
+    assist.layout()
+    precondition(assist.glass.contentView===canvas && canvas.sessionLabel?.stringValue=="Desktop activity detected")
+}
+assist.desktopChanged(false)
+precondition(!assist.active && assist.outcome==nil && assist.session.completion==nil)
+assist.update(Activity(count:nil),for:.codex)
+assist.desktopChanged(true)
+assist.layout()
+precondition(assist.count==nil && assist.active)
+assist.desktopChanged(false)
+precondition(!assist.active && assist.count==nil && assist.outcome==nil)
+print("PASS Desktop hints never count sessions, manufacture completions or reset Aurora on overlap")
+assist.both=true
+assist.desktopChanged(true)
+assist.layout()
+let overview=assist.glass.contentView as! Tandem
+precondition(overview.subviews.compactMap { $0 as? NSTextField }.contains { $0.stringValue=="Desktop activity" })
+assist.update(Activity(count:1),for:.ag)
+assist.desktopChanged(false)
+precondition(assist.barProvider == .ag && assist.active)
+assist.desktopChanged(true)
+assist.sleepNow()
+assist.desktopChanged(true)
+precondition(!assist.activity(.codex).active && assist.deadlineTimer==nil)
+assist.asleep=false
+assist.both=false
+assist.selected = .ag
+assist.desktopChanged(true)
+precondition(!assist.activity(.codex).active && !assist.active)
+assist.sleepNow()
+print("PASS Desktop Assist in Tandem, sleep and disabled Codex")
+
+// Model the Accessibility hierarchy without talking to a real app or asking for permission.
+do {
+    let app=AXUIElementCreateApplication(getpid())
+    let elements=(1...10).map {AXUIElementCreateApplication(getpid()+Int32($0))}
+    let (window,list,button,badge,second,other,body)=(elements[0],elements[1],elements[2],elements[3],elements[4],elements[5],elements[6])
+    var tree:[AXUIElement:[String:Any]]=[
+        app:["AXWindows":[window]],
+        window:["AXRole":"AXWindow","AXChildren":[body,elements[8]]], elements[8]:["AXRole":"AXGroup","AXDOMClassList":["sidebar-navigation"],"AXChildren":[list]],
+        body:["AXRole":"AXTextArea","AXChildren":[badge]],
+        list:["AXRole":"AXList","AXChildren":[button,second]],
+        button:["AXRole":"AXButton","AXDOMClassList":["sidebar-item"],"AXChildren":[badge]],
+        second:["AXRole":"AXButton","AXDOMClassList":["sidebar-item"],"AXChildren":[other]],
+        badge:["AXRole":"AXGroup","AXTitle":"Working"],
+        other:["AXRole":"AXGroup","AXTitle":"Working"]
+    ]
+    var reads=0
+    let reader=DesktopReader(app:app) { node,key in
+        reads+=1
+        precondition(node != body || key=="AXRole")
+        precondition(key != "AXTitle" || node==badge || node==other)
+        return tree[node]?[key] as AnyObject?
+    }
+    precondition(reader.read())
+    reads=0
+    precondition(reader.read() && reads==1)
+    tree[app]?["AXWindows"]=[app]
+    precondition(reader.read())
+    tree[badge]=nil
+    precondition(reader.read()) // A duplicate disappeared during a sidebar rebuild.
+    tree[other]?["AXTitle"]="Idle"
+    precondition(!reader.read())
+    tree[other]?["AXTitle"]="Working"
+    precondition(reader.read())
+    tree[other]=nil
+    tree[list]=nil
+    tree[elements[8]]=nil
+    precondition(!reader.read())
+    tree[app]?["AXWindows"]=[window]
+    tree[elements[8]]=["AXRole":"AXGroup","AXDOMClassList":["sidebar-navigation"],"AXChildren":[list]]
+    tree[list]=["AXRole":"AXList","AXChildren":[button]]
+    tree[badge]=["AXRole":"AXGroup","AXTitle":"Working"]
+    precondition(reader.read())
+    print("PASS Desktop badge cache, duplicate replacement, missing sidebar and message exclusion")
+}
