@@ -1,10 +1,10 @@
-<img src="Resources/Usagi.png" width="80" alt="Usagi rabbit icon">
+<img src="Resources/Usagi.png" width="80" alt="Usagi Tandem Instrument rabbit quota icon">
 
 # Usagi
 
 Monitor Codex and Antigravity together or individually in the macOS menu bar. See how many sessions are working, how much quota remains and when it resets.
 
-[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.5.1 from source](#build) · [Release notes](RELEASE_NOTES.md)
+[Latest published release](https://github.com/phucnguyenquang/Usagi/releases/latest) · [Build 1.5.2 from source](#build) · [Release notes](RELEASE_NOTES.md)
 
 ## Amber Glass 4.0
 
@@ -70,7 +70,7 @@ This is a best-effort hint. Keep the sidebar available. Hidden rows, other langu
 
 ## Install
 
-[Download Usagi 1.5.1](https://github.com/phucnguyenquang/Usagi/releases/download/v1.5.1/Usagi-1.5.1-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
+[Download Usagi 1.5.2](https://github.com/phucnguyenquang/Usagi/releases/download/v1.5.2/Usagi-1.5.2-macOS-arm64.zip) for Apple silicon and macOS 26 or later. Releases are ad hoc signed without Apple notarization. macOS may block the download. You can also [build locally](#build).
 
 1. Quit Usagi if it’s running. Unzip the release.
 2. Move Usagi.app to Applications. For an upgrade, replace the existing copy at the same path. Settings are stored separately.

@@ -1,3 +1,10 @@
+# Usagi 1.5.2 · Build 15
+
+## Tandem Instrument icon
+
+- New app icon combines Usagi’s rabbit ears with two stylized quota gauges, in graphite, ivory and amber. The artwork is static and does not display your actual quota.
+- Existing live menu bar indicators, provider monitoring, settings and behavior are unchanged.
+
 # Usagi 1.5.1 · Build 14
 
 ## Desktop Activity Assist
